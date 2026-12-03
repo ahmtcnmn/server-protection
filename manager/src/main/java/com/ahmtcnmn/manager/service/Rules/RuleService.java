@@ -3,6 +3,7 @@ package com.ahmtcnmn.manager.service.Rules;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import com.ahmtcnmn.engine.RuleLoader;
 import com.ahmtcnmn.engine.RuleSet;
+import com.ahmtcnmn.engine.spec.ActionSpec;
 import com.ahmtcnmn.manager.Libs.ColorLogger;
 
 import jakarta.annotation.PostConstruct;
@@ -81,6 +83,19 @@ public class RuleService {
     /** Dağıtılan set; hiç geçerli set yüklenmediyse null. */
     public Loaded current() {
         return current.get();
+    }
+
+    /**
+     * Kuralın eylemi (eşik, pencere, block/monitor). Kural Manager'ın setinde yoksa boş döner: Agent eski ya da
+     * farklı bir setle çalışıyor olabilir; bilinmeyen kural için karar üretilmez.
+     */
+    public Optional<ActionSpec> action(String rule) {
+        Loaded l = current.get();
+        if (l == null || rule == null) return Optional.empty();
+        return l.rules().detectors().stream()
+                .filter(d -> d.name().equals(rule))
+                .findFirst()
+                .map(d -> d.spec().action());
     }
 
     public String currentVersion() {

@@ -27,6 +27,7 @@ final class TestRules {
             field: url
             transforms: [urlDecode]
             maxLength: 64
+            action: { mode: block, threshold: 1, window: 60s }
             patterns:
               - '(?i)union\\s+(all\\s+)?select'
               - "(?i)('|\\")\\\\s*(or|and)\\\\s*('|\\")?\\\\d+('|\\")?\\\\s*="
@@ -37,6 +38,7 @@ final class TestRules {
             eventType: DB_AUTH_FAILURE
             severity: 3
             parsers: [raw-line]
+            action: { mode: monitor, threshold: 1, window: 60s }
             patterns:
               - '(?i)access denied'
             """;

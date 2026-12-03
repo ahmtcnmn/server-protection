@@ -61,7 +61,7 @@ public class DecisionService {
 
     private final AllowlistCache allowlistCache;
 
-    // Tespit kuralının (SQLi eşiği) verdiği ban süresi
+    // Tespit kuralının (action: block) verdiği ban süresi
     @Value("${security.ban-duration:1h}")
     private Duration banDuration;
 
@@ -72,7 +72,7 @@ public class DecisionService {
      * Aynı IP zaten banlıysa yeni alert açılmaz (aynı saldırı için alert yağmuru olmasın).
      */
     @Transactional
-    public Optional<Decision> raiseScenario(String scenario, Agent agent, String ip, String eventType, Instant since, long count) {
+    public Optional<Decision> raiseScenario(String scenario, Agent agent, String ip, String rule, Instant since, long count) {
         if (findActiveGlobal(ip).isPresent()) {
             return Optional.empty();
         }
@@ -80,13 +80,13 @@ public class DecisionService {
         alert.setScenario(scenario);
         alert.setSourceIp(ip);
         alert.setAgent(agent);
-        Instant first = eventsRepository.findFirstTimestamp(ip, eventType, since);
+        Instant first = eventsRepository.findFirstTimestamp(ip, rule, since);
         alert.setStartedAt(first != null ? first : since);
         alert.setStoppedAt(Instant.now());
         alert.setEventsCount((int) count);
         alert.setSimulated(false);
         alertRepository.save(alert);
-        eventsRepository.linkToAlert(alert, ip, eventType, since);
+        eventsRepository.linkToAlert(alert, ip, rule, since);
         return banFromScenario(alert);
     }
 

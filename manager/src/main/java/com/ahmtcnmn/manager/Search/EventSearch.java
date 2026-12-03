@@ -26,6 +26,15 @@ public class EventSearch {
         };
     }
 
+    public static Specification<Events> hasRule(String rule){
+        return (root,query, criteriaBuilder)->{
+            if(rule==null || rule.isEmpty()){
+                return criteriaBuilder.conjunction();
+            }
+            return criteriaBuilder.equal(root.get("rule"), rule);
+        };
+    }
+
     public static Specification<Events> severityBetween(Integer minSeverity, Integer maxSeverity){
         return (root,query, criteriaBuilder)->{
             if(minSeverity==null && maxSeverity==null){

@@ -24,10 +24,10 @@ public interface EventsRepository extends JpaRepository<Events, Long>, JpaSpecif
     @Modifying
     @Query("""
         update Events e set e.alert = :alert
-        where e.sourceIp = :ip and e.eventType = :type and e.timestamp >= :since and e.alert is null
+        where e.sourceIp = :ip and e.rule = :rule and e.timestamp >= :since and e.alert is null
         """)
-    int linkToAlert(@Param("alert") Alert alert, @Param("ip") String ip, @Param("type") String type, @Param("since") Instant since);
+    int linkToAlert(@Param("alert") Alert alert, @Param("ip") String ip, @Param("rule") String rule, @Param("since") Instant since);
 
-    @Query("select min(e.timestamp) from Events e where e.sourceIp = :ip and e.eventType = :type and e.timestamp >= :since")
-    Instant findFirstTimestamp(@Param("ip") String ip, @Param("type") String type, @Param("since") Instant since);
+    @Query("select min(e.timestamp) from Events e where e.sourceIp = :ip and e.rule = :rule and e.timestamp >= :since")
+    Instant findFirstTimestamp(@Param("ip") String ip, @Param("rule") String rule, @Param("since") Instant since);
 }

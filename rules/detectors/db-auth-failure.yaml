@@ -3,6 +3,8 @@ description: Veritabanında başarısız giriş (tek başına saldırı sayılma
 eventType: DB_AUTH_FAILURE
 severity: 3
 parsers: [raw-line]
+# Yalnız kayıt: tek başına saldırı kanıtı değil (yanlış şifre, normal oturum). Engelleme yok.
+action: { mode: monitor, threshold: 1, window: 60s }
 patterns:
   - '(?i)access denied'
   - '(?i)authentication failed'

@@ -5,12 +5,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
+import com.ahmtcnmn.engine.spec.ActionSpec;
 import com.ahmtcnmn.manager.Libs.ColorLogger;
 import com.ahmtcnmn.manager.Search.EventSearch;
 import com.ahmtcnmn.manager.common.exception.MessageType;
@@ -22,6 +22,7 @@ import com.ahmtcnmn.manager.dto.Event.DtoEventResponse;
 import com.ahmtcnmn.manager.model.Agent;
 import com.ahmtcnmn.manager.model.Events;
 import com.ahmtcnmn.manager.repository.EventsRepository;
+import com.ahmtcnmn.manager.service.Rules.RuleService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -33,10 +34,8 @@ public class EventService {
     private final DecisionService decisionService;
 
     private final EventsRepository eventsRepository;
-    
-    // Aynı IP'den 60 sn içinde bu kadar SQL_INJECTION gelirse BLOCK_IP üretilir
-    @Value("${security.sqli-threshold:3}")
-    private int sqliThreshold;
+
+    private final RuleService ruleService;
 
     public List<DtoEventTypeCount> getEventTypeBreakdown(Long agentId) {
         List<EventTypeCount> rawCounts = eventsRepository.countByEventType(agentId);
@@ -79,7 +78,7 @@ public class EventService {
         
         // Kuyruktan geç gelen event'ler eşiğe sayılmaz: hepsi aynı anda gelip sahte bir "patlama" gibi görünür
         // ve saatler önceki bir saldırı için şimdi ban verilirdi (roadmap 1.5)
-        if ("SQL_INJECTION".equals(event.getEventType()) && !event.getQueued()) {
+        if (!event.getQueued()) {
             checkThreatThreshold(event);
         }
                         
@@ -114,22 +113,32 @@ public class EventService {
         return eventsRepository.findAll(spec, pageable).map(DtoEventResponse::from);
     }
 
+    /**
+     * Kuralın eylemine göre karar: action.mode=block ise aynı IP'den action.window içinde action.threshold kadar
+     * bu kurala ait event varsa ban. monitor modundaki ya da Manager'ın tanımadığı kurallar yalnız kaydedilir.
+     */
     public void checkThreatThreshold(Events savedEvent) {
-        if (savedEvent.getSourceIp() == null || "unknown".equals(savedEvent.getSourceIp())) {
+        String ip = savedEvent.getSourceIp();
+        if (ip == null || "unknown".equals(ip)) {
+            return;
+        }
+        ActionSpec action = ruleService.action(savedEvent.getRule()).orElse(null);
+        if (action == null || action.mode() != ActionSpec.Mode.BLOCK) {
             return;
         }
 
-        Instant since = Instant.now().minusSeconds(60);
-        long recentCount = eventsRepository.count(
-            EventSearch.hasSourceIp(savedEvent.getSourceIp())
-                .and(EventSearch.hasType("SQL_INJECTION"))
-                .and(EventSearch.timestampBetween(since, Instant.now()))
+        Instant now = Instant.now();
+        Instant since = now.minus(action.window());
+        long recentCount = action.threshold() == 1 ? 1 : eventsRepository.count(
+            EventSearch.hasSourceIp(ip)
+                .and(EventSearch.hasRule(savedEvent.getRule()))
+                .and(EventSearch.timestampBetween(since, now))
         );
 
-        if (recentCount >= sqliThreshold) {
+        if (recentCount >= action.threshold()) {
             // Whitelist, mükerrer ban ve süre kontrolü DecisionService'te
-            decisionService.raiseScenario("http-sqli-threshold", savedEvent.getAgent(), savedEvent.getSourceIp(),
-                    "SQL_INJECTION", since, recentCount);
+            decisionService.raiseScenario("rule:" + savedEvent.getRule(), savedEvent.getAgent(), ip,
+                    savedEvent.getRule(), since, recentCount);
         }
     }
 }

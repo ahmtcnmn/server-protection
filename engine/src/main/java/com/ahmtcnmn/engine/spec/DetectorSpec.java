@@ -7,6 +7,7 @@ import java.util.List;
  * parsers: hangi parser'ların ürettiği satırlara uygulanır.
  * field: incelenecek alan; boşsa ham satır. transforms: incelemeden önce alana uygulanan dönüşümler.
  * maxLength: incelenen metnin en fazla uzunluğu (ReDoS'a karşı); fazlası kesilir.
+ * action: eşleşme üzerine Manager'ın ne yapacağı (zorunlu).
  */
 public record DetectorSpec(
         String name,
@@ -17,5 +18,6 @@ public record DetectorSpec(
         String field,
         List<String> transforms,
         int maxLength,
-        List<String> patterns) {
+        List<String> patterns,
+        ActionSpec action) {
 }

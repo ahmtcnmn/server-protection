@@ -8,11 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.ahmtcnmn.engine.spec.ActionSpec;
+import com.ahmtcnmn.engine.spec.ActionSpec.Mode;
 
 class RuleLoaderTest {
 
@@ -23,8 +27,10 @@ class RuleLoaderTest {
         return assertThrows(RuleValidationException.class, () -> RuleLoader.fromFiles(files)).getMessage();
     }
 
+    private static final String ACTION = "action: { mode: block, threshold: 3, window: 60s }\n";
+
     private static String detector(String body) {
-        return "name: d\neventType: X_EVENT\nseverity: 3\nparsers: [nginx-access]\n" + body;
+        return "name: d\neventType: X_EVENT\nseverity: 3\nparsers: [nginx-access]\n" + ACTION + body;
     }
 
     @Test
@@ -120,6 +126,43 @@ class RuleLoaderTest {
 
         RuleSet fromDir = RuleLoader.fromDirectory(dir);
         assertEquals(TestRules.ruleSet().version(), fromDir.version());
+    }
+
+    private static String detectorWithAction(String action) {
+        return detector("patterns: [x]").replace(ACTION, action);
+    }
+
+    @Test
+    void actionIsParsed() {
+        CompiledDetector d = TestRules.ruleSet().detectors().stream()
+                .filter(x -> x.name().equals("sqli-test")).findFirst().orElseThrow();
+        assertEquals(new ActionSpec(Mode.BLOCK, 1, Duration.ofSeconds(60)), d.spec().action());
+
+        RuleSet rules = RuleLoader.fromFiles(Map.of("parsers/nginx-access.yaml", TestRules.NGINX,
+                "detectors/d.yaml", detectorWithAction("action: { mode: monitor, threshold: 5, window: 2h }\n")));
+        assertEquals(new ActionSpec(Mode.MONITOR, 5, Duration.ofHours(2)), rules.detectors().get(0).spec().action());
+    }
+
+    @Test
+    void actionIsRequired() {
+        String msg = errorWhen(f -> f.put("detectors/bad.yaml", detectorWithAction("")));
+        assertTrue(msg.contains("'action' zorunlu"), msg);
+    }
+
+    @Test
+    void invalidActionIsRejected() {
+        assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
+                detectorWithAction("action: { mode: ban, threshold: 1, window: 60s }\n"))).contains("block ya da monitor"));
+        assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
+                detectorWithAction("action: { mode: block, threshold: 0, window: 60s }\n"))).contains("action.threshold"));
+        assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
+                detectorWithAction("action: { mode: block, threshold: 1, window: 60 }\n"))).contains("'window' metin olmalı"));
+        assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
+                detectorWithAction("action: { mode: block, threshold: 1, window: 1d }\n"))).contains("sayı ve birim"));
+        assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
+                detectorWithAction("action: { mode: block, threshold: 1, window: 25h }\n"))).contains("en fazla 24 saat"));
+        assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
+                detectorWithAction("action: { mode: block, threshold: 1, window: 60s, ttl: 4h }\n"))).contains("bilinmeyen alan 'ttl'"));
     }
 
     @Test

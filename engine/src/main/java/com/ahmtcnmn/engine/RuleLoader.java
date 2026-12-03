@@ -7,8 +7,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -17,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Stream;
@@ -27,6 +30,8 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
 
 import com.ahmtcnmn.engine.CompiledDetector.Transform;
+import com.ahmtcnmn.engine.spec.ActionSpec;
+import com.ahmtcnmn.engine.spec.ActionSpec.Mode;
 import com.ahmtcnmn.engine.spec.DetectorSpec;
 import com.ahmtcnmn.engine.spec.ParserSpec;
 
@@ -51,7 +56,12 @@ public final class RuleLoader {
 
     private static final Set<String> PARSER_KEYS = Set.of("name", "description", "regex", "extract", "timeFormat");
     private static final Set<String> DETECTOR_KEYS = Set.of("name", "description", "eventType", "severity",
-            "parsers", "field", "transforms", "maxLength", "patterns");
+            "parsers", "field", "transforms", "maxLength", "patterns", "action");
+    private static final Set<String> ACTION_KEYS = Set.of("mode", "threshold", "window");
+    // window: sayı + birim (s, m, h), ör. 60s, 5m
+    private static final Pattern WINDOW = Pattern.compile("^([1-9][0-9]{0,4})([smh])$");
+    private static final Duration MAX_WINDOW = Duration.ofHours(24);
+    private static final int MAX_THRESHOLD = 1000;
 
     private RuleLoader() {}
 
@@ -220,9 +230,38 @@ public final class RuleLoader {
             patterns.add(compile(file, "patterns[" + i + "]", patternSources.get(i)));
         }
 
+        ActionSpec action = action(file, f.nested("action", ACTION_KEYS));
+
         DetectorSpec spec = new DetectorSpec(name, f.optionalString("description"), eventType, severity,
-                List.copyOf(parserNames), field, f.stringList("transforms"), maxLength, List.copyOf(patternSources));
+                List.copyOf(parserNames), field, f.stringList("transforms"), maxLength, List.copyOf(patternSources), action);
         return new CompiledDetector(spec, List.copyOf(transforms), List.copyOf(patterns));
+    }
+
+    private static ActionSpec action(String file, Fields a) {
+        String modeSource = a.requiredString("mode");
+        Mode mode = Arrays.stream(Mode.values()).filter(m -> m.yamlName().equals(modeSource)).findFirst()
+                .orElseThrow(() -> new RuleValidationException(file + ": action.mode block ya da monitor olmalı: " + modeSource));
+
+        int threshold = a.integer("threshold", null);
+        if (threshold < 1 || threshold > MAX_THRESHOLD) {
+            throw new RuleValidationException(file + ": action.threshold 1 ile " + MAX_THRESHOLD + " arasında olmalı: " + threshold);
+        }
+
+        String windowSource = a.requiredString("window");
+        Matcher m = WINDOW.matcher(windowSource);
+        if (!m.matches()) {
+            throw new RuleValidationException(file + ": action.window sayı ve birim olmalı (ör. 60s, 5m, 1h): " + windowSource);
+        }
+        long amount = Long.parseLong(m.group(1));
+        Duration window = switch (m.group(2)) {
+            case "s" -> Duration.ofSeconds(amount);
+            case "m" -> Duration.ofMinutes(amount);
+            default -> Duration.ofHours(amount);
+        };
+        if (window.compareTo(MAX_WINDOW) > 0) {
+            throw new RuleValidationException(file + ": action.window en fazla 24 saat olabilir: " + windowSource);
+        }
+        return new ActionSpec(mode, threshold, window);
     }
 
     // ---------------------------------------------------------------- yardımcılar
@@ -345,6 +384,18 @@ public final class RuleLoader {
                 result.add(s);
             }
             return result;
+        }
+
+        /** Zorunlu iç içe nesne (ör. action); kendi anahtarları da bilinmeyen alana karşı denetlenir. */
+        Fields nested(String key, Set<String> allowed) {
+            Object v = map.get(key);
+            if (v == null) {
+                throw new RuleValidationException(file + ": '" + key + "' zorunlu");
+            }
+            if (!(v instanceof Map<?, ?> m)) {
+                throw new RuleValidationException(file + ": '" + key + "' anahtar: değer listesi olmalı");
+            }
+            return new Fields(file + " (" + key + ")", m, allowed);
         }
 
         Map<String, String> stringMap(String key) {

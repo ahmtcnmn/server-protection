@@ -1,0 +1,15 @@
+# İstek URL'inde SQL yorum işaretleri (--, #, /*). Saldırıda sık kullanılır ama normal URL'lerde de geçer
+# (/blog/yazi--2, ?q=c%23; bkz. tests/detectors/sqli-comment.yaml, knownFalsePositives).
+# Bu yüzden tek eşleşme engellemez; aynı IP'den 60 sn içinde 3 eşleşme gerekir (Madde 5.0).
+# CGNAT: bir mobil IP'yi engellemek o IP'yi paylaşan herkesi keser.
+name: sqli-comment
+description: URL'de SQL yorum işareti (zayıf desen, eşiğe tabi)
+eventType: SQL_INJECTION
+severity: 2
+parsers: [nginx-access]
+field: url
+transforms: [urlDecode]
+maxLength: 4096
+action: { mode: block, threshold: 3, window: 60s }
+patterns:
+  - '(--|#|/\*)'

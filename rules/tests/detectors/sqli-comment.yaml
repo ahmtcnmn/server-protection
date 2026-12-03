@@ -1,0 +1,27 @@
+detector: sqli-comment
+match:
+  - name: SQL yorumu (--)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /login?id=1-- HTTP/1.1" 200 0 "-" "curl"'
+    matched: "--"
+  - name: Yorum bloğu (/**/ ile boşluk atlatma; sqli-strong bunu bugün yakalamıyor, bkz. Madde 16.1)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1/**/UNION/**/SELECT/**/1 HTTP/1.1" 200 0 "-" "curl"'
+    matched: "/*"
+  - name: Kare işaretiyle yorum (URL-encode)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%27%23 HTTP/1.1" 200 0 "-" "curl"'
+    matched: "#"
+
+noMatch:
+  - name: Normal sayfa
+    line: '37.154.97.244 - - [29/Oct/2026:16:21:02 +0000] "GET /?_rsc=8nTjltbQWvg6NcbE HTTP/2.0" 200 10101 "https://mtmadana.com/" "Mozilla/5.0 (iPhone)"'
+  - name: Yorum yalnız Referer'da
+    line: '6.6.6.6 - - [03/Nov/2026:00:24:05 +0000] "GET /style.css HTTP/1.1" 200 0 "https://x/?id=1--" "Mozilla"'
+  - name: Tek tire
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /blog/yazi-2 HTTP/1.1" 200 0 "-" "Mozilla"'
+
+# Saldırı olmayan ama bu desene takılan istekler. Kural eşiğe tabi olduğu için (60 sn'de 3) tek başına
+# engel üretmezler. Test, davranışın farkında olmadan değişmesini önlemek için bunların BUGÜN eşleştiğini doğrular.
+knownFalsePositives:
+  - name: Slug içinde çift tire
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /blog/yazi--2 HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: URL-encode edilmiş # (C# araması)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /ara?q=c%23 HTTP/1.1" 200 0 "-" "Mozilla"'

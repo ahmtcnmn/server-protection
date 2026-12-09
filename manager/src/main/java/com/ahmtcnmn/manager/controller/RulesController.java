@@ -52,7 +52,7 @@ public class RulesController {
                 loaded.rules().detectors().stream()
                         .map(CompiledDetector::spec)
                         .map(d -> new DtoRulesStatus.Detector(d.name(), d.description(), d.eventType(), d.severity(),
-                                d.parsers(), d.field(), d.transforms(), d.patterns(), fileOf.get("d:" + d.name())))
+                                d.parsers(), d.conditions(), d.maxLength(), d.action(), d.meta(), fileOf.get("d:" + d.name())))
                         .toList(),
                 total,
                 inSync);

@@ -8,9 +8,13 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -32,7 +36,10 @@ import org.yaml.snakeyaml.error.YAMLException;
 import com.ahmtcnmn.engine.CompiledDetector.Transform;
 import com.ahmtcnmn.engine.spec.ActionSpec;
 import com.ahmtcnmn.engine.spec.ActionSpec.Mode;
+import com.ahmtcnmn.engine.spec.ConditionSpec;
 import com.ahmtcnmn.engine.spec.DetectorSpec;
+import com.ahmtcnmn.engine.spec.MetaSpec;
+import com.ahmtcnmn.engine.spec.MetaSpec.CreatedBy;
 import com.ahmtcnmn.engine.spec.ParserSpec;
 
 /**
@@ -56,7 +63,11 @@ public final class RuleLoader {
 
     private static final Set<String> PARSER_KEYS = Set.of("name", "description", "regex", "extract", "timeFormat");
     private static final Set<String> DETECTOR_KEYS = Set.of("name", "description", "eventType", "severity",
-            "parsers", "field", "transforms", "maxLength", "patterns", "action");
+            "parsers", "field", "transforms", "maxLength", "patterns", "conditions", "action", "meta");
+    private static final Set<String> CONDITION_KEYS = Set.of("field", "transforms", "patterns");
+    private static final Set<String> META_KEYS = Set.of("cve", "source", "createdBy", "approvedBy", "createdAt");
+    private static final int MAX_CONDITIONS = 8;
+    private static final Pattern CVE = Pattern.compile("^CVE-\\d{4}-\\d{4,7}$");
     private static final Set<String> ACTION_KEYS = Set.of("mode", "threshold", "window");
     // window: sayı + birim (s, m, h), ör. 60s, 5m
     private static final Pattern WINDOW = Pattern.compile("^([1-9][0-9]{0,4})([smh])$");
@@ -198,22 +209,10 @@ public final class RuleLoader {
         if (parserNames.isEmpty()) {
             throw new RuleValidationException(file + ": parsers boş olamaz");
         }
-        String field = f.optionalString("field");
         for (String p : parserNames) {
-            CompiledParser parser = parsers.get(p);
-            if (parser == null) {
+            if (!parsers.containsKey(p)) {
                 throw new RuleValidationException(file + ": tanımsız parser '" + p + "'");
             }
-            if (field != null && !parser.fieldNames().contains(field)) {
-                throw new RuleValidationException(file + ": '" + p + "' parser'ı '" + field + "' alanını üretmiyor "
-                        + "(var olanlar: " + parser.fieldNames() + ")");
-            }
-        }
-
-        List<Transform> transforms = new ArrayList<>();
-        for (String t : f.stringList("transforms")) {
-            transforms.add(Transform.fromYaml(t).orElseThrow(() -> new RuleValidationException(
-                    file + ": bilinmeyen transform '" + t + "' (urlDecode, lowercase)")));
         }
 
         int maxLength = f.integer("maxLength", DEFAULT_MAX_LENGTH);
@@ -221,20 +220,93 @@ public final class RuleLoader {
             throw new RuleValidationException(file + ": maxLength 16 ile 65536 arasında olmalı: " + maxLength);
         }
 
-        List<String> patternSources = f.stringList("patterns");
-        if (patternSources.isEmpty()) {
-            throw new RuleValidationException(file + ": patterns boş olamaz");
+        // Kısa biçim (field + transforms + patterns) ya da conditions: ikisi birden olmaz
+        boolean shortForm = f.has("field") || f.has("transforms") || f.has("patterns");
+        List<Fields> conditionFields;
+        if (f.has("conditions")) {
+            if (shortForm) {
+                throw new RuleValidationException(file + ": conditions varken field/transforms/patterns yazılmaz; "
+                        + "hepsini conditions içine taşıyın");
+            }
+            conditionFields = f.nestedList("conditions", CONDITION_KEYS);
+            if (conditionFields.isEmpty() || conditionFields.size() > MAX_CONDITIONS) {
+                throw new RuleValidationException(file + ": conditions 1 ile " + MAX_CONDITIONS + " koşul içermeli");
+            }
+        } else {
+            conditionFields = List.of(f);
         }
-        List<Pattern> patterns = new ArrayList<>();
-        for (int i = 0; i < patternSources.size(); i++) {
-            patterns.add(compile(file, "patterns[" + i + "]", patternSources.get(i)));
+
+        List<ConditionSpec> conditionSpecs = new ArrayList<>();
+        List<CompiledDetector.Condition> conditions = new ArrayList<>();
+        for (int i = 0; i < conditionFields.size(); i++) {
+            Fields c = conditionFields.get(i);
+            String where = shortForm ? "" : "conditions[" + i + "].";
+            String field = c.optionalString("field");
+            for (String p : parserNames) {
+                CompiledParser parser = parsers.get(p);
+                if (field != null && !parser.fieldNames().contains(field)) {
+                    throw new RuleValidationException(file + ": '" + p + "' parser'ı '" + field + "' alanını üretmiyor "
+                            + "(var olanlar: " + parser.fieldNames() + ")");
+                }
+            }
+
+            List<Transform> transforms = new ArrayList<>();
+            for (String t : c.stringList("transforms")) {
+                transforms.add(Transform.fromYaml(t).orElseThrow(() -> new RuleValidationException(
+                        file + ": bilinmeyen transform '" + t + "' (urlDecode, lowercase)")));
+            }
+
+            List<String> patternSources = c.stringList("patterns");
+            if (patternSources.isEmpty()) {
+                throw new RuleValidationException(file + ": " + where + "patterns boş olamaz");
+            }
+            List<Pattern> patterns = new ArrayList<>();
+            for (int j = 0; j < patternSources.size(); j++) {
+                String key = where + "patterns[" + j + "]";
+                Pattern pattern = compile(file, key, patternSources.get(j));
+                PatternSafety.check(file, key, pattern, maxLength);
+                patterns.add(pattern);
+            }
+            conditionSpecs.add(new ConditionSpec(field, c.stringList("transforms"), List.copyOf(patternSources)));
+            conditions.add(new CompiledDetector.Condition(field, List.copyOf(transforms), List.copyOf(patterns)));
         }
 
         ActionSpec action = action(file, f.nested("action", ACTION_KEYS));
 
+        MetaSpec meta = f.has("meta") ? meta(file, f.nested("meta", META_KEYS)) : null;
+
         DetectorSpec spec = new DetectorSpec(name, f.optionalString("description"), eventType, severity,
-                List.copyOf(parserNames), field, f.stringList("transforms"), maxLength, List.copyOf(patternSources), action);
-        return new CompiledDetector(spec, List.copyOf(transforms), List.copyOf(patterns));
+                List.copyOf(parserNames), List.copyOf(conditionSpecs), maxLength, action, meta);
+        return new CompiledDetector(spec, List.copyOf(conditions));
+    }
+
+    private static MetaSpec meta(String file, Fields m) {
+        List<String> cves = m.stringList("cve");
+        for (String cve : cves) {
+            if (!CVE.matcher(cve).matches()) {
+                throw new RuleValidationException(file + ": meta.cve CVE-YYYY-NNNN biçiminde olmalı: " + cve);
+            }
+        }
+
+        String source = m.optionalString("source");
+        if (source != null && (!source.startsWith("https://") || source.length() > 512 || source.contains(" "))) {
+            throw new RuleValidationException(file + ": meta.source https:// ile başlayan, boşluksuz ve en fazla 512 karakterlik bir bağlantı olmalı");
+        }
+
+        String createdBySource = m.optionalString("createdBy");
+        CreatedBy createdBy = null;
+        if (createdBySource != null) {
+            createdBy = Arrays.stream(CreatedBy.values()).filter(c -> c.name().equals(createdBySource)).findFirst()
+                    .orElseThrow(() -> new RuleValidationException(file + ": meta.createdBy MANUAL, AI_MANUAL ya da AI_API olmalı: "
+                            + createdBySource));
+        }
+
+        String approvedBy = m.optionalString("approvedBy");
+        if (approvedBy != null && approvedBy.length() > 64) {
+            throw new RuleValidationException(file + ": meta.approvedBy en fazla 64 karakter olabilir");
+        }
+
+        return new MetaSpec(List.copyOf(cves), source, createdBy, approvedBy, m.date("createdAt"));
     }
 
     private static ActionSpec action(String file, Fields a) {
@@ -384,6 +456,43 @@ public final class RuleLoader {
                 result.add(s);
             }
             return result;
+        }
+
+        boolean has(String key) {
+            return map.get(key) != null;
+        }
+
+        /** Nesne listesi (ör. conditions); her öğenin anahtarları bilinmeyen alana karşı denetlenir. */
+        List<Fields> nestedList(String key, Set<String> allowed) {
+            Object v = map.get(key);
+            if (!(v instanceof List<?> list)) {
+                throw new RuleValidationException(file + ": '" + key + "' liste olmalı");
+            }
+            List<Fields> result = new ArrayList<>();
+            for (int i = 0; i < list.size(); i++) {
+                if (!(list.get(i) instanceof Map<?, ?> m)) {
+                    throw new RuleValidationException(file + ": '" + key + "[" + i + "]' anahtar: değer listesi olmalı");
+                }
+                result.add(new Fields(file + " (" + key + "[" + i + "])", m, allowed));
+            }
+            return result;
+        }
+
+        /** YYYY-MM-DD tarihi. YAML tırnaksız tarihi kendisi Date'e çevirir; tırnaklı yazılırsa metin gelir. */
+        LocalDate date(String key) {
+            Object v = map.get(key);
+            if (v == null) return null;
+            if (v instanceof Date d) {
+                return d.toInstant().atZone(ZoneOffset.UTC).toLocalDate();
+            }
+            if (v instanceof String s) {
+                try {
+                    return LocalDate.parse(s);
+                } catch (DateTimeParseException e) {
+                    // aşağıda
+                }
+            }
+            throw new RuleValidationException(file + ": '" + key + "' YYYY-MM-DD biçiminde tarih olmalı: " + v);
         }
 
         /** Zorunlu iç içe nesne (ör. action); kendi anahtarları da bilinmeyen alana karşı denetlenir. */

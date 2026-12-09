@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 
 import com.ahmtcnmn.engine.spec.DetectorSpec;
 
-/** Derlenmiş detector: belirli bir alana (ya da ham satıra) desenleri sırayla uygular, ilk eşleşmeyi döner. */
+/** Derlenmiş detector: koşulları sırayla dener; hepsi sağlanırsa son koşulun ilk eşleşen desenini döner. */
 public final class CompiledDetector {
 
     /** YAML'daki transforms listesinde kullanılabilecek dönüşümler. */
@@ -51,14 +51,15 @@ public final class CompiledDetector {
         }
     }
 
-    private final DetectorSpec spec;
-    private final List<Transform> transforms;
-    private final List<Pattern> patterns;
+    /** Derlenmiş koşul: alan, dönüşümler ve desenler (biri eşleşmesi yeter). */
+    record Condition(String field, List<Transform> transforms, List<Pattern> patterns) {}
 
-    CompiledDetector(DetectorSpec spec, List<Transform> transforms, List<Pattern> patterns) {
+    private final DetectorSpec spec;
+    private final List<Condition> conditions;
+
+    CompiledDetector(DetectorSpec spec, List<Condition> conditions) {
         this.spec = spec;
-        this.transforms = transforms;
-        this.patterns = patterns;
+        this.conditions = conditions;
     }
 
     public String name() {
@@ -73,24 +74,35 @@ public final class CompiledDetector {
         return spec.parsers().contains(parser);
     }
 
+    /**
+     * Bütün koşullar sağlanırsa eşleşme döner. Olayda son koşulun alanı ve eşleşmesi gösterilir
+     * (kurallarda saldırı yükünün bulunduğu koşul en sona yazılır; öncekiler method/yol gibi daraltıcılardır).
+     */
     public Optional<Detection> detect(ParsedLine line) {
-        String value = spec.field() == null ? line.raw() : line.field(spec.field());
-        if (value == null) {
-            return Optional.empty(); // alan bu satırda yok (opsiyonel grup eşleşmedi)
-        }
-        for (Transform t : transforms) {
-            value = t.apply(value);
-        }
-        if (value.length() > spec.maxLength()) {
-            value = value.substring(0, spec.maxLength());
-        }
-        for (Pattern p : patterns) {
-            Matcher m = p.matcher(value);
-            if (m.find()) {
-                return Optional.of(new Detection(spec.name(), spec.eventType(), spec.severity(),
-                        spec.field(), p.pattern(), m.group()));
+        Detection last = null;
+        for (Condition c : conditions) {
+            String value = c.field() == null ? line.raw() : line.field(c.field());
+            if (value == null) {
+                return Optional.empty(); // alan bu satırda yok (opsiyonel grup eşleşmedi)
+            }
+            for (Transform t : c.transforms()) {
+                value = t.apply(value);
+            }
+            if (value.length() > spec.maxLength()) {
+                value = value.substring(0, spec.maxLength());
+            }
+            last = null;
+            for (Pattern p : c.patterns()) {
+                Matcher m = p.matcher(value);
+                if (m.find()) {
+                    last = new Detection(spec.name(), spec.eventType(), spec.severity(), c.field(), p.pattern(), m.group());
+                    break;
+                }
+            }
+            if (last == null) {
+                return Optional.empty();
             }
         }
-        return Optional.empty();
+        return Optional.ofNullable(last);
     }
 }

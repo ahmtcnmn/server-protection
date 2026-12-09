@@ -3,11 +3,11 @@ package com.ahmtcnmn.engine.spec;
 import java.util.List;
 
 /**
- * rules/detectors/*.yaml dosyasının ham hali.
+ * rules/detectors/*.yaml dosyasının doğrulanmış hali.
  * parsers: hangi parser'ların ürettiği satırlara uygulanır.
- * field: incelenecek alan; boşsa ham satır. transforms: incelemeden önce alana uygulanan dönüşümler.
- * maxLength: incelenen metnin en fazla uzunluğu (ReDoS'a karşı); fazlası kesilir.
- * action: eşleşme üzerine Manager'ın ne yapacağı (zorunlu).
+ * conditions: hepsi aynı satırda sağlanmalı. YAML'daki kısa biçim (field + transforms + patterns) tek koşula çevrilir.
+ * maxLength: her koşulda incelenen metnin en fazla uzunluğu (ReDoS'a karşı); fazlası kesilir.
+ * action: eşleşme üzerine Manager'ın ne yapacağı (zorunlu). meta: kuralın kökeni (isteğe bağlı, null olabilir).
  */
 public record DetectorSpec(
         String name,
@@ -15,9 +15,8 @@ public record DetectorSpec(
         String eventType,
         int severity,
         List<String> parsers,
-        String field,
-        List<String> transforms,
+        List<ConditionSpec> conditions,
         int maxLength,
-        List<String> patterns,
-        ActionSpec action) {
+        ActionSpec action,
+        MetaSpec meta) {
 }

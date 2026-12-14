@@ -75,7 +75,7 @@ public class RuleService {
         }
         current.set(new Loaded(rules, Map.copyOf(files), Instant.now()));
         ColorLogger.info((previous == null ? "Kurallar yüklendi: " : "Kurallar güncellendi, Agent'lar sıradaki heartbeat'te alacak: ")
-                + rules.parsers().size() + " parser, " + rules.detectors().size() + " detector (sürüm "
+                + rules.summary() + " (sürüm "
                 + rules.version().substring(0, 8) + ")");
         return null;
     }

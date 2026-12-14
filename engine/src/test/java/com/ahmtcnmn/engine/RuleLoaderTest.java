@@ -21,6 +21,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.ahmtcnmn.engine.spec.ActionSpec;
 import com.ahmtcnmn.engine.spec.ActionSpec.Mode;
+import com.ahmtcnmn.engine.spec.AppliesToSpec;
+import com.ahmtcnmn.engine.spec.AppliesToSpec.Ecosystem;
+import com.ahmtcnmn.engine.spec.AppliesToSpec.Op;
+import com.ahmtcnmn.engine.spec.AppliesToSpec.VersionConstraint;
 import com.ahmtcnmn.engine.spec.MetaSpec;
 import com.ahmtcnmn.engine.spec.MetaSpec.CreatedBy;
 
@@ -76,7 +80,7 @@ class RuleLoaderTest {
     @Test
     void duplicateNamesAreRejected() {
         String msg = errorWhen(f -> f.put("detectors/copy.yaml", TestRules.SQLI));
-        assertTrue(msg.contains("'sqli-test' adında başka bir detector var"), msg);
+        assertTrue(msg.contains("'sqli-test' adında başka bir detector ya da sanal yama var"), msg);
     }
 
     @Test
@@ -301,9 +305,122 @@ class RuleLoaderTest {
     void ruleFilePathMustStayInsideRulesFolders() {
         assertTrue(RuleLoader.isRuleFilePath("detectors/sqli-basic.yaml"));
         assertTrue(RuleLoader.isRuleFilePath("parsers/raw-line.yml"));
+        assertTrue(RuleLoader.isRuleFilePath("virtual-patches/cve-2026-12345.yaml"));
         for (String bad : new String[] {"../etc/cron.d/x.yaml", "detectors/../../x.yaml", "/etc/x.yaml",
-                "detectors/sub/x.yaml", "tests/x.yaml", "detectors/x.sh", "detectors/.hidden.yaml", "detectors\\x.yaml"}) {
+                "detectors/sub/x.yaml", "tests/x.yaml", "virtual-patches/../x.yaml", "detectors/x.sh", "detectors/.hidden.yaml", "detectors\\x.yaml"}) {
             org.junit.jupiter.api.Assertions.assertFalse(RuleLoader.isRuleFilePath(bad), bad);
         }
+    }
+
+    // ---------------------------------------------------------------- sanal yama (virtual-patches/)
+
+    private static final String PATCH_META = "meta: { cve: [CVE-2026-12345], createdBy: AI_MANUAL }\n";
+    private static final String APPLIES_TO = """
+            appliesTo:
+              - ecosystem: wordpress-plugin
+                name: contact-form-x
+                versionRange: ">= 1.0, < 1.4.2"
+            """;
+
+    private static RuleSet withPatch(String body) {
+        Map<String, String> files = TestRules.files();
+        files.put("virtual-patches/cve-2026-12345.yaml", detector(body).replace("name: d", "name: cve-2026-12345"));
+        return RuleLoader.fromFiles(files);
+    }
+
+    @Test
+    void virtualPatchIsLoaded() {
+        RuleSet rules = withPatch(PATCH_META + APPLIES_TO + POST_PATCH);
+        CompiledDetector patch = rules.detectors().stream().filter(d -> d.name().equals("cve-2026-12345")).findFirst().orElseThrow();
+        assertTrue(patch.spec().virtualPatch());
+        assertEquals(List.of(new AppliesToSpec(Ecosystem.WORDPRESS_PLUGIN, "contact-form-x", ">= 1.0, < 1.4.2",
+                List.of(new VersionConstraint(Op.GE, "1.0"), new VersionConstraint(Op.LT, "1.4.2")))), patch.spec().appliesTo());
+        assertEquals("2 parser, 2 detector, 1 sanal yama", rules.summary());
+        assertTrue(TestRules.ruleSet().detectors().stream().noneMatch(d -> d.spec().virtualPatch()));
+        assertEquals("2 parser, 2 detector", TestRules.ruleSet().summary());
+        // sanal yama sürümü (hash) değiştirir
+        assertNotEquals(TestRules.ruleSet().version(), rules.version());
+    }
+
+    @Test
+    void loadsVirtualPatchesFromDirectory(@TempDir Path dir) throws IOException {
+        Map<String, String> files = TestRules.files();
+        files.put("virtual-patches/cve-2026-12345.yaml",
+                detector(PATCH_META + APPLIES_TO + "patterns: [x]").replace("name: d", "name: cve-2026-12345"));
+        for (Map.Entry<String, String> e : files.entrySet()) {
+            Path p = dir.resolve(e.getKey());
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, e.getValue());
+        }
+        assertEquals(RuleLoader.fromFiles(files).version(), RuleLoader.fromDirectory(dir).version());
+        assertTrue(RuleLoader.readDirectory(dir).containsKey("virtual-patches/cve-2026-12345.yaml"));
+    }
+
+    @Test
+    void virtualPatchNeedsAppliesToAndMeta() {
+        assertTrue(assertThrows(RuleValidationException.class, () -> withPatch(PATCH_META + "patterns: [x]")).getMessage()
+                .contains("sanal yamada appliesTo zorunlu"));
+        assertTrue(assertThrows(RuleValidationException.class, () -> withPatch(APPLIES_TO + "patterns: [x]")).getMessage()
+                .contains("sanal yamada meta zorunlu"));
+        assertTrue(assertThrows(RuleValidationException.class,
+                () -> withPatch("meta: { createdBy: MANUAL }\n" + APPLIES_TO + "patterns: [x]")).getMessage()
+                .contains("cve ya da source"));
+        // source tek başına yeter
+        withPatch("meta: { source: 'https://example.org/a' }\n" + APPLIES_TO + "patterns: [x]");
+    }
+
+    @Test
+    void virtualPatchSharesNamesWithDetectors() {
+        Map<String, String> files = TestRules.files();
+        files.put("virtual-patches/copy.yaml", PATCH_META + APPLIES_TO + TestRules.SQLI);
+        String msg = assertThrows(RuleValidationException.class, () -> RuleLoader.fromFiles(files)).getMessage();
+        assertTrue(msg.contains("başka bir detector ya da sanal yama"), msg);
+    }
+
+    @Test
+    void appliesToIsOptionalForDetectors() {
+        RuleSet rules = RuleLoader.fromFiles(Map.of("parsers/nginx-access.yaml", TestRules.NGINX,
+                "detectors/d.yaml", detector(APPLIES_TO + "patterns: [x]")));
+        assertEquals(1, rules.detectors().get(0).spec().appliesTo().size());
+        org.junit.jupiter.api.Assertions.assertFalse(rules.detectors().get(0).spec().virtualPatch());
+        assertEquals(List.of(), TestRules.ruleSet().detectors().get(0).spec().appliesTo());
+    }
+
+    @Test
+    void invalidAppliesToIsRejected() {
+        String[][] cases = {
+                {"appliesTo: []\n", "appliesTo 1 ile 8"},
+                {"appliesTo: { ecosystem: npm }\n", "'appliesTo' liste olmalı"},
+                {"appliesTo:\n  - { ecosystem: rpm, name: x, versionRange: '< 1' }\n", "ecosystem bilinmiyor"},
+                {"appliesTo:\n  - { ecosystem: npm, name: 'a b', versionRange: '< 1' }\n", "geçersiz paket adı"},
+                {"appliesTo:\n  - { ecosystem: npm, name: x }\n", "'versionRange' zorunlu"},
+                {"appliesTo:\n  - { ecosystem: npm, name: x, versionRange: '1.2.3' }\n", "virgülle ayrılmış karşılaştırmalar"},
+                {"appliesTo:\n  - { ecosystem: npm, name: x, versionRange: '<< 1' }\n", "virgülle ayrılmış karşılaştırmalar"},
+                {"appliesTo:\n  - { ecosystem: npm, name: x, versionRange: '< 1,' }\n", "virgülle ayrılmış karşılaştırmalar"},
+                {"appliesTo:\n  - { ecosystem: npm, name: x, versionRange: '> 1, > 2, > 3, > 4, > 5' }\n", "en fazla 4"},
+                {"appliesTo:\n  - { ecosystem: npm, name: x, versionRange: '< 1', fixed: '1' }\n", "bilinmeyen alan 'fixed'"},
+        };
+        for (String[] c : cases) {
+            String msg = errorWhen(f -> f.put("detectors/bad.yaml", detector(c[0] + "patterns: [x]")));
+            assertTrue(msg.contains(c[1]), c[0] + " → " + msg);
+        }
+    }
+
+    @Test
+    void versionRangeAcceptsDpkgAndSemverVersions() {
+        RuleSet rules = RuleLoader.fromFiles(Map.of("parsers/nginx-access.yaml", TestRules.NGINX, "detectors/d.yaml", detector("""
+                appliesTo:
+                  - { ecosystem: ubuntu, name: apache2, versionRange: '<2.4.52-1ubuntu4.6' }
+                  - { ecosystem: debian, name: libc6, versionRange: '<= 1:2.36-9+deb12u4' }
+                  - { ecosystem: npm, name: '@scope/pkg', versionRange: '>=1.0.0-beta.2,<1.0.0~rc1' }
+                  - { ecosystem: wordpress, name: wordpress, versionRange: '= 6.4' }
+                patterns: [x]
+                """)));
+        List<AppliesToSpec> a = rules.detectors().get(0).spec().appliesTo();
+        assertEquals(List.of(new VersionConstraint(Op.LT, "2.4.52-1ubuntu4.6")), a.get(0).constraints());
+        assertEquals(List.of(new VersionConstraint(Op.LE, "1:2.36-9+deb12u4")), a.get(1).constraints());
+        assertEquals(List.of(new VersionConstraint(Op.GE, "1.0.0-beta.2"), new VersionConstraint(Op.LT, "1.0.0~rc1")),
+                a.get(2).constraints());
+        assertEquals(List.of(new VersionConstraint(Op.EQ, "6.4")), a.get(3).constraints());
     }
 }

@@ -31,6 +31,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * Repo kökündeki gerçek kuralları (rules/) yükler ve rules/tests altındaki örneklerle doğrular.
  *   rules/tests/parsers/<parser>.yaml     → cases: line, fields, absent, time, parsed
  *   rules/tests/detectors/<detector>.yaml → match / noMatch / knownFalsePositives
+ *   rules/tests/virtual-patches/<ad>.yaml → aynı biçim (klasör ve sanal yama henüz yoksa atlanır)
  * Yeni bir kural eklendiğinde test dosyası da eklenmeli (allRulesHaveTests).
  */
 class RulesDirectoryTest {
@@ -45,7 +46,8 @@ class RulesDirectoryTest {
             if (!Files.exists(RULES.resolve("tests/parsers/" + n + ".yaml"))) missing.add("tests/parsers/" + n + ".yaml");
         });
         RULE_SET.detectors().forEach(d -> {
-            if (!Files.exists(RULES.resolve("tests/detectors/" + d.name() + ".yaml"))) missing.add("tests/detectors/" + d.name() + ".yaml");
+            String test = "tests/" + (d.spec().virtualPatch() ? "virtual-patches/" : "detectors/") + d.name() + ".yaml";
+            if (!Files.exists(RULES.resolve(test))) missing.add(test);
         });
         assertTrue(missing.isEmpty(), "Test dosyası olmayan kurallar: " + missing);
     }
@@ -95,11 +97,23 @@ class RulesDirectoryTest {
 
     @TestFactory
     Stream<DynamicNode> detectors() throws IOException {
-        return testFiles("detectors").map(file -> {
+        return detectorTests(testFiles("detectors"), false);
+    }
+
+    @TestFactory
+    Stream<DynamicNode> virtualPatches() throws IOException {
+        Path dir = RULES.resolve("tests/virtual-patches");
+        boolean anyPatch = RULE_SET.detectors().stream().anyMatch(d -> d.spec().virtualPatch());
+        return anyPatch || Files.isDirectory(dir) ? detectorTests(testFiles("virtual-patches"), true) : Stream.empty();
+    }
+
+    private static Stream<DynamicNode> detectorTests(Stream<Path> files, boolean virtualPatch) {
+        return files.map(file -> {
             Map<?, ?> doc = load(file);
             String name = (String) doc.get("detector");
-            CompiledDetector detector = RULE_SET.detectors().stream().filter(d -> d.name().equals(name)).findFirst()
-                    .orElseThrow(() -> new AssertionError(file + ": tanımsız detector " + name));
+            CompiledDetector detector = RULE_SET.detectors().stream()
+                    .filter(d -> d.name().equals(name) && d.spec().virtualPatch() == virtualPatch).findFirst()
+                    .orElseThrow(() -> new AssertionError(file + ": tanımsız " + (virtualPatch ? "sanal yama " : "detector ") + name));
             List<DynamicTest> tests = new ArrayList<>();
             List<Map<?, ?>> match = maps(doc.get("match"));
             List<Map<?, ?>> noMatch = maps(doc.get("noMatch"));
@@ -127,7 +141,7 @@ class RulesDirectoryTest {
                         assertNotNull(detect(detector, str(c.get("line"))),
                                 "Artık yakalanmıyor: örneği knownFalsePositives'ten noMatch'e taşıyın")));
             }
-            return DynamicContainer.dynamicContainer("detector " + name, tests);
+            return DynamicContainer.dynamicContainer((virtualPatch ? "sanal yama " : "detector ") + name, tests);
         });
     }
 

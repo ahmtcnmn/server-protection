@@ -92,7 +92,7 @@ public class RuleService {
         }
         current.set(loaded);
         ColorLogger.success("KURAL", (previous == EMPTY ? "Kurallar yüklendi" : "Kurallar güncellendi") + ": "
-                + loaded.parsers().size() + " parser, " + loaded.detectors().size() + " detector (sürüm "
+                + loaded.summary() + " (sürüm "
                 + loaded.version().substring(0, 8) + ") ← " + rulesDir);
     }
 
@@ -115,8 +115,7 @@ public class RuleService {
         RuleSet previous = current.get();
         current.set(loaded);
         lastError = null;
-        ColorLogger.success("KURAL", "Kurallar Manager'dan güncellendi: " + loaded.parsers().size() + " parser, "
-                + loaded.detectors().size() + " detector (sürüm " + (previous == EMPTY ? "yok" : previous.version().substring(0, 8))
+        ColorLogger.success("KURAL", "Kurallar Manager'dan güncellendi: " + loaded.summary() + " (sürüm " + (previous == EMPTY ? "yok" : previous.version().substring(0, 8))
                 + " → " + loaded.version().substring(0, 8) + ")");
         try {
             writeToDisk(files);
@@ -130,11 +129,11 @@ public class RuleService {
     }
 
     /**
-     * parsers/ ve detectors/ altındaki .yaml dosyalarını Manager'ın setiyle eşitler: her dosya önce geçici
+     * Kural klasörlerindeki (parsers/, detectors/, virtual-patches/) .yaml dosyalarını Manager'ın setiyle eşitler: her dosya önce geçici
      * dosyaya yazılıp yerine taşınır, sette olmayan .yaml dosyaları silinir. Diğer klasörlere (ör. tests/) dokunulmaz.
      */
     private void writeToDisk(Map<String, String> files) throws IOException {
-        for (String sub : new String[] {RuleLoader.PARSERS_DIR, RuleLoader.DETECTORS_DIR}) {
+        for (String sub : RuleLoader.RULE_DIRS) {
             Path dir = rulesDir.resolve(sub);
             Files.createDirectories(dir);
             try (Stream<Path> existing = Files.list(dir)) {

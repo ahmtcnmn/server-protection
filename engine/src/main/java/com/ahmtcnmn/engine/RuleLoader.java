@@ -36,6 +36,10 @@ import org.yaml.snakeyaml.error.YAMLException;
 import com.ahmtcnmn.engine.CompiledDetector.Transform;
 import com.ahmtcnmn.engine.spec.ActionSpec;
 import com.ahmtcnmn.engine.spec.ActionSpec.Mode;
+import com.ahmtcnmn.engine.spec.AppliesToSpec;
+import com.ahmtcnmn.engine.spec.AppliesToSpec.Ecosystem;
+import com.ahmtcnmn.engine.spec.AppliesToSpec.Op;
+import com.ahmtcnmn.engine.spec.AppliesToSpec.VersionConstraint;
 import com.ahmtcnmn.engine.spec.ConditionSpec;
 import com.ahmtcnmn.engine.spec.DetectorSpec;
 import com.ahmtcnmn.engine.spec.MetaSpec;
@@ -46,16 +50,20 @@ import com.ahmtcnmn.engine.spec.ParserSpec;
  * Kural dosyalarını okur, doğrular ve derler. Herhangi bir dosya geçersizse RuleValidationException fırlatır;
  * kısmi set dönmez (çalışan eski set yerinde kalsın).
  *
- * Klasör düzeni: parsers/*.yaml ve detectors/*.yaml. Diğer klasörler (ör. tests/) yok sayılır.
+ * Klasör düzeni: parsers/*.yaml, detectors/*.yaml ve virtual-patches/*.yaml. Diğer klasörler (ör. tests/) yok sayılır.
+ * Sanal yama, appliesTo ve meta'sı zorunlu bir detector'dır; adları detector'larla aynı ad alanını paylaşır.
  */
 public final class RuleLoader {
 
     public static final String PARSERS_DIR = "parsers/";
     public static final String DETECTORS_DIR = "detectors/";
+    public static final String VIRTUAL_PATCHES_DIR = "virtual-patches/";
+    /** Kural dosyası içeren klasörler; Agent diske yazarken de yalnız bunlara dokunur. */
+    public static final List<String> RULE_DIRS = List.of(PARSERS_DIR, DETECTORS_DIR, VIRTUAL_PATCHES_DIR);
     public static final int DEFAULT_MAX_LENGTH = 4096;
 
     // Agent'ın diske yazacağı yollar: klasör dışına çıkamaz (../, mutlak yol, alt klasör yok)
-    private static final Pattern SAFE_PATH = Pattern.compile("^(parsers|detectors)/[A-Za-z0-9][A-Za-z0-9._-]{0,100}\\.ya?ml$");
+    private static final Pattern SAFE_PATH = Pattern.compile("^(parsers|detectors|virtual-patches)/[A-Za-z0-9][A-Za-z0-9._-]{0,100}\\.ya?ml$");
     private static final Pattern NAME = Pattern.compile("^[a-z0-9][a-z0-9-]{0,63}$");
     private static final Pattern EVENT_TYPE = Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
     // Java named group kuralı: harfle başlar, yalnız harf ve rakam
@@ -63,7 +71,7 @@ public final class RuleLoader {
 
     private static final Set<String> PARSER_KEYS = Set.of("name", "description", "regex", "extract", "timeFormat");
     private static final Set<String> DETECTOR_KEYS = Set.of("name", "description", "eventType", "severity",
-            "parsers", "field", "transforms", "maxLength", "patterns", "conditions", "action", "meta");
+            "parsers", "field", "transforms", "maxLength", "patterns", "conditions", "action", "meta", "appliesTo");
     private static final Set<String> CONDITION_KEYS = Set.of("field", "transforms", "patterns");
     private static final Set<String> META_KEYS = Set.of("cve", "source", "createdBy", "approvedBy", "createdAt");
     private static final int MAX_CONDITIONS = 8;
@@ -73,10 +81,17 @@ public final class RuleLoader {
     private static final Pattern WINDOW = Pattern.compile("^([1-9][0-9]{0,4})([smh])$");
     private static final Duration MAX_WINDOW = Duration.ofHours(24);
     private static final int MAX_THRESHOLD = 1000;
+    private static final Set<String> APPLIES_TO_KEYS = Set.of("ecosystem", "name", "versionRange");
+    private static final int MAX_APPLIES_TO = 8;
+    private static final int MAX_CONSTRAINTS = 4;
+    // npm'deki @kapsam/ad dahil paket adları
+    private static final Pattern PACKAGE_NAME = Pattern.compile("^[A-Za-z0-9@][A-Za-z0-9@._/+-]{0,127}$");
+    // ör. "< 2.19.26"; sürüm dpkg (1:2.4.52-1ubuntu4.6, 1.0~rc1) ve semver (1.2.3-beta+5) yazımlarını kapsar
+    private static final Pattern CONSTRAINT = Pattern.compile("^(<=|>=|<|>|=)\\s*([0-9A-Za-z][0-9A-Za-z.:~+_-]{0,63})$");
 
     private RuleLoader() {}
 
-    /** rulesDir/parsers ve rulesDir/detectors altındaki .yaml/.yml dosyalarını yükler. */
+    /** rulesDir altındaki kural klasörlerindeki (RULE_DIRS) .yaml/.yml dosyalarını yükler. */
     public static RuleSet fromDirectory(Path rulesDir) {
         return fromFiles(readDirectory(rulesDir));
     }
@@ -90,7 +105,7 @@ public final class RuleLoader {
             throw new RuleValidationException("Kural klasörü bulunamadı: " + rulesDir.toAbsolutePath());
         }
         Map<String, String> files = new TreeMap<>();
-        for (String sub : List.of(PARSERS_DIR, DETECTORS_DIR)) {
+        for (String sub : RULE_DIRS) {
             Path dir = rulesDir.resolve(sub);
             if (!Files.isDirectory(dir)) continue;
             try (Stream<Path> paths = Files.list(dir)) {
@@ -104,20 +119,20 @@ public final class RuleLoader {
         return files;
     }
 
-    /** Kural dosyası yolu güvenli mi: yalnız parsers/ ya da detectors/ altında, düz bir .yaml/.yml dosya adı. */
+    /** Kural dosyası yolu güvenli mi: yalnız bir kural klasörünün (RULE_DIRS) altında, düz bir .yaml/.yml dosya adı. */
     public static boolean isRuleFilePath(String path) {
         return SAFE_PATH.matcher(path).matches();
     }
 
     /**
-     * Dosya yolu → içerik. Yol "parsers/x.yaml" ya da "detectors/y.yaml" biçiminde olmalı; diğerleri yok sayılır.
+     * Dosya yolu → içerik. Yol bir kural klasörünün altında olmalı (ör. "parsers/x.yaml"); diğerleri yok sayılır.
      * (Manager'dan gelen kural seti de bu yolla yüklenir.)
      */
     public static RuleSet fromFiles(Map<String, String> files) {
         Map<String, String> sorted = new TreeMap<>();
         files.forEach((path, content) -> {
             String p = path.replace('\\', '/');
-            if ((p.startsWith(PARSERS_DIR) || p.startsWith(DETECTORS_DIR)) && isYaml(Path.of(p))) {
+            if (RULE_DIRS.stream().anyMatch(p::startsWith) && isYaml(Path.of(p))) {
                 sorted.put(p, content);
             }
         });
@@ -140,7 +155,7 @@ public final class RuleLoader {
         for (Map.Entry<String, String> e : detectorFiles) {
             CompiledDetector detector = compileDetector(e.getKey(), e.getValue(), parsers);
             if (!detectorNames.add(detector.name())) {
-                throw new RuleValidationException(e.getKey() + ": '" + detector.name() + "' adında başka bir detector var");
+                throw new RuleValidationException(e.getKey() + ": '" + detector.name() + "' adında başka bir detector ya da sanal yama var");
             }
             detectors.add(detector);
         }
@@ -275,9 +290,60 @@ public final class RuleLoader {
 
         MetaSpec meta = f.has("meta") ? meta(file, f.nested("meta", META_KEYS)) : null;
 
+        List<AppliesToSpec> appliesTo = new ArrayList<>();
+        if (f.has("appliesTo")) {
+            List<Fields> entries = f.nestedList("appliesTo", APPLIES_TO_KEYS);
+            if (entries.isEmpty() || entries.size() > MAX_APPLIES_TO) {
+                throw new RuleValidationException(file + ": appliesTo 1 ile " + MAX_APPLIES_TO + " yazılım içermeli");
+            }
+            for (int i = 0; i < entries.size(); i++) {
+                appliesTo.add(appliesTo(file, "appliesTo[" + i + "]", entries.get(i)));
+            }
+        }
+
+        boolean virtualPatch = file.startsWith(VIRTUAL_PATCHES_DIR);
+        if (virtualPatch) {
+            if (appliesTo.isEmpty()) {
+                throw new RuleValidationException(file + ": sanal yamada appliesTo zorunlu (hangi yazılımın hangi sürümleri için)");
+            }
+            if (meta == null || (meta.cve().isEmpty() && meta.source() == null)) {
+                throw new RuleValidationException(file + ": sanal yamada meta zorunlu ve cve ya da source içermeli (hangi açık için)");
+            }
+        }
+
         DetectorSpec spec = new DetectorSpec(name, f.optionalString("description"), eventType, severity,
-                List.copyOf(parserNames), List.copyOf(conditionSpecs), maxLength, action, meta);
+                List.copyOf(parserNames), List.copyOf(conditionSpecs), maxLength, action, meta, virtualPatch, List.copyOf(appliesTo));
         return new CompiledDetector(spec, List.copyOf(conditions));
+    }
+
+    private static AppliesToSpec appliesTo(String file, String where, Fields a) {
+        String ecosystemSource = a.requiredString("ecosystem");
+        Ecosystem ecosystem = Arrays.stream(Ecosystem.values()).filter(e -> e.yamlName().equals(ecosystemSource)).findFirst()
+                .orElseThrow(() -> new RuleValidationException(file + ": " + where + ".ecosystem bilinmiyor: " + ecosystemSource
+                        + " (geçerli: " + Arrays.stream(Ecosystem.values()).map(Ecosystem::yamlName).toList() + ")"));
+
+        String name = a.requiredString("name");
+        if (!PACKAGE_NAME.matcher(name).matches()) {
+            throw new RuleValidationException(file + ": " + where + ".name geçersiz paket adı: " + name);
+        }
+
+        String range = a.requiredString("versionRange");
+        String[] parts = range.split(",", -1);
+        if (parts.length > MAX_CONSTRAINTS) {
+            throw new RuleValidationException(file + ": " + where + ".versionRange en fazla " + MAX_CONSTRAINTS + " koşul içerebilir: " + range);
+        }
+        List<VersionConstraint> constraints = new ArrayList<>();
+        for (String part : parts) {
+            Matcher m = CONSTRAINT.matcher(part.strip());
+            if (!m.matches()) {
+                throw new RuleValidationException(file + ": " + where + ".versionRange virgülle ayrılmış karşılaştırmalar olmalı "
+                        + "(ör. \"< 2.19.26\" ya da \">= 1.0, < 1.4.2\"): " + range);
+            }
+            String symbol = m.group(1);
+            Op op = Arrays.stream(Op.values()).filter(o -> o.symbol().equals(symbol)).findFirst().orElseThrow();
+            constraints.add(new VersionConstraint(op, m.group(2)));
+        }
+        return new AppliesToSpec(ecosystem, name, range, List.copyOf(constraints));
     }
 
     private static MetaSpec meta(String file, Fields m) {

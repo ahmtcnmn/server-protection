@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Kuralın kökeni (isteğe bağlı; sanal yamalarda zorunlu olacak, Madde 17.6).
+ * Kuralın kökeni (detector'da isteğe bağlı; sanal yamada zorunlu ve cve ya da source içermeli).
  * cve: ilgili zafiyetler; source: duyuru/kavram kanıtı bağlantısı; createdBy: kuralı kim yazdı;
  * approvedBy: kuralı onaylayan kullanıcı; createdAt: oluşturma tarihi.
  */

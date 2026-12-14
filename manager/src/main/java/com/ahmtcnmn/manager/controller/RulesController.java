@@ -52,7 +52,8 @@ public class RulesController {
                 loaded.rules().detectors().stream()
                         .map(CompiledDetector::spec)
                         .map(d -> new DtoRulesStatus.Detector(d.name(), d.description(), d.eventType(), d.severity(),
-                                d.parsers(), d.conditions(), d.maxLength(), d.action(), d.meta(), fileOf.get("d:" + d.name())))
+                                d.parsers(), d.conditions(), d.maxLength(), d.action(), d.meta(), d.virtualPatch(), d.appliesTo(),
+                                fileOf.get("d:" + d.name())))
                         .toList(),
                 total,
                 inSync);
@@ -68,7 +69,7 @@ public class RulesController {
         return status();
     }
 
-    /** "p:<parser>" / "d:<detector>" → dosya yolu (panelde hangi dosyada olduğu görünsün). */
+    /** "p:<parser>" / "d:<detector ya da sanal yama>" → dosya yolu (panelde hangi dosyada olduğu görünsün). */
     private static Map<String, String> fileNames(RuleService.Loaded loaded) {
         Map<String, String> result = new java.util.HashMap<>();
         loaded.files().forEach((path, content) -> {

@@ -36,4 +36,11 @@ public final class RuleSet {
     public String version() {
         return version;
     }
+
+    /** Log için özet, ör. "2 parser, 4 detector, 1 sanal yama" (sanal yama yoksa son kısım yazılmaz). */
+    public String summary() {
+        long patches = detectors.stream().filter(d -> d.spec().virtualPatch()).count();
+        return parsers.size() + " parser, " + (detectors.size() - patches) + " detector"
+                + (patches > 0 ? ", " + patches + " sanal yama" : "");
+    }
 }

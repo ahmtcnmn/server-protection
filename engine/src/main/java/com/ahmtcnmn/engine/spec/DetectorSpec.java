@@ -3,11 +3,13 @@ package com.ahmtcnmn.engine.spec;
 import java.util.List;
 
 /**
- * rules/detectors/*.yaml dosyasının doğrulanmış hali.
+ * rules/detectors/*.yaml ya da rules/virtual-patches/*.yaml dosyasının doğrulanmış hali.
  * parsers: hangi parser'ların ürettiği satırlara uygulanır.
  * conditions: hepsi aynı satırda sağlanmalı. YAML'daki kısa biçim (field + transforms + patterns) tek koşula çevrilir.
  * maxLength: her koşulda incelenen metnin en fazla uzunluğu (ReDoS'a karşı); fazlası kesilir.
- * action: eşleşme üzerine Manager'ın ne yapacağı (zorunlu). meta: kuralın kökeni (isteğe bağlı, null olabilir).
+ * action: eşleşme üzerine Manager'ın ne yapacağı (zorunlu). meta: kuralın kökeni (detector'da isteğe bağlı, null olabilir).
+ * virtualPatch: dosya virtual-patches/ altında; o zaman appliesTo ve meta zorunlu.
+ * appliesTo: kuralın hedeflediği yazılımlar, biri envanterde varsa kural çalışır (boş liste = her yerde çalışır).
  */
 public record DetectorSpec(
         String name,
@@ -18,5 +20,7 @@ public record DetectorSpec(
         List<ConditionSpec> conditions,
         int maxLength,
         ActionSpec action,
-        MetaSpec meta) {
+        MetaSpec meta,
+        boolean virtualPatch,
+        List<AppliesToSpec> appliesTo) {
 }

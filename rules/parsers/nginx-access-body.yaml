@@ -1,0 +1,12 @@
+# nginx combined formatı + sonda istek gövdesi (Madde 17.2b). Form içindeki saldırıları hedefleyen sanal yamalar için.
+# nginx tarafı (escape=json: " → \", \ → \\, kontrol karakterleri \u00XX):
+#   map $content_type $sentinel_body { ~*^multipart/form-data "-"; default $request_body; }
+#   log_format sentinel_body escape=json '$remote_addr - $remote_user [$time_local] "$request" $status '
+#                                        '$body_bytes_sent "$http_referer" "$http_user_agent" "$sentinel_body"';
+# $request_body yalnız gövde belleğe okunduğunda dolar (proxy_pass/fastcgi_pass ve client_body_buffer_size altında);
+# aksi halde boş gelir. Dosya yüklemeleri (multipart) "-" yazılır. Agent'ta bu parser nginx-access'ten önce denenir.
+# Alanlar geri izlemesiz (possessive) yazıldı: (a|b)* biçimi 4 KB'lık satırda yığını taşırıyordu.
+name: nginx-access-body
+description: nginx combined access log + istek gövdesi (escape=json)
+regex: '^(?<sourceIp>\S+) \S+ (?<user>\S+) \[(?<time>[^\]]+)\] "(?<method>[A-Z]+) (?<url>(?:[^"\\ ]++|\\.| (?!HTTP/[\d.]+"))*+)(?: (?<protocol>HTTP/[\d.]+))?" (?<status>\d{3}) (?<bytes>\S+) "(?<referer>(?:[^"\\]++|\\.)*+)" "(?<userAgent>(?:[^"\\]++|\\.)*+)" "(?<body>(?:[^"\\]++|\\.)*+)"$'
+timeFormat: "dd/MMM/yyyy:HH:mm:ss Z"

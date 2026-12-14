@@ -424,7 +424,7 @@ public final class RuleLoader {
     }
 
     /** Güvenli YAML: yalnız düz map/list/string/sayı; Java nesnesi oluşturan etiketler (!!java...) reddedilir. */
-    private static Map<?, ?> loadYaml(String file, String content) {
+    static Map<?, ?> loadYaml(String file, String content) {
         LoaderOptions options = new LoaderOptions();
         options.setAllowDuplicateKeys(false);
         options.setMaxAliasesForCollections(10);

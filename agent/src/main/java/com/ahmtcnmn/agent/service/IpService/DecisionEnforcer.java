@@ -22,6 +22,7 @@ import com.ahmtcnmn.agent.client.ManagerConnection;
 import com.ahmtcnmn.agent.model.AppliedDecision;
 import com.ahmtcnmn.agent.repository.AppliedDecisionRepository;
 import com.ahmtcnmn.agent.service.MyRestClient;
+import com.ahmtcnmn.agent.service.QueueService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -40,6 +41,7 @@ public class DecisionEnforcer {
     private final UfwFirewall ufwFirewall;
     private final AppliedDecisionRepository appliedRepository;
     private final MyRestClient myRestClient;
+    private final QueueService queueService;
 
     @Value("${manager.event-url-sql}")
     private String managerEventUrl;
@@ -191,18 +193,21 @@ public class DecisionEnforcer {
         }
     }
 
+    // Sanal yamanın durdurduğu saldırılar bununla sayılır: gönderilemezse kuyruğa alınır, kaybolmaz
     private void notifyBlocked(DtoAgentDecision d) {
+        DtoEventRequest event = DtoEventRequest.builder()
+            .eventType("IP_BLOCKED")
+            .severity(3)
+            .rawData("ufw ile engellendi: " + d.value() + " (karar #" + d.id() + ")")
+            .sourceIp(d.value())
+            .observedAt(Instant.now())
+            .queued(false)
+            .build();
         try {
-            myRestClient.postRestClient(managerEventUrl, DtoEventRequest.builder()
-                .eventType("IP_BLOCKED")
-                .severity(3)
-                .rawData("ufw ile engellendi: " + d.value() + " (karar #" + d.id() + ")")
-                .sourceIp(d.value())
-                .observedAt(java.time.Instant.now())
-                .queued(false)
-                .build());
+            myRestClient.postRestClient(managerEventUrl, event);
         } catch (Exception e) {
             ColorLogger.debug("ENGEL", "IP_BLOCKED bildirimi gönderilemedi: " + ManagerConnection.describe(e));
+            queueService.savePendingRequest(managerEventUrl, event.toBuilder().queued(true).build());
         }
     }
 

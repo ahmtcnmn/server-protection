@@ -15,9 +15,11 @@ import com.ahmtcnmn.agent.Dto.Heartbeat.DtoHeartbeatRequest;
 import com.ahmtcnmn.agent.Dto.Heartbeat.DtoHeartbeatResponse;
 import com.ahmtcnmn.agent.Dto.responder.DtoEventRequest;
 import com.ahmtcnmn.agent.Libs.ColorLogger;
+import com.ahmtcnmn.agent.inventory.InventoryService;
 import com.ahmtcnmn.agent.service.MyRestClient;
 import com.ahmtcnmn.agent.service.QueueService;
 import com.ahmtcnmn.agent.service.RuleService;
+import com.ahmtcnmn.agent.service.SensitiveDataMasker;
 import com.ahmtcnmn.engine.Detection;
 import com.ahmtcnmn.engine.ParsedLine;
 
@@ -37,6 +39,8 @@ public class HeartbeatTask {
     private final ManagerConnection managerConnection;
     private final RuleService ruleService;
     private final RuleSync ruleSync;
+    private final InventoryService inventoryService;
+    private final SensitiveDataMasker masker;
 
     @Value("${manager.api-key}")
     private String apiKey;
@@ -55,7 +59,7 @@ public class HeartbeatTask {
                 .uri(managerPostUrl)
                 .header("X-API-KEY", apiKey)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new DtoHeartbeatRequest(ruleService.version()))
+                .body(new DtoHeartbeatRequest(ruleService.version(), inventoryService.hash()))
                 .retrieve()
                 .body(DtoHeartbeatResponse.class);
             managerConnection.up();
@@ -64,6 +68,7 @@ public class HeartbeatTask {
             if (response != null) {
                 ruleSync.sync(response.rulesVersion());
             }
+            inventoryService.sendIfNeeded(response != null && response.inventoryRequested());
         } catch (Exception e) {
             // Manager erişilemez — logla, çökme (Faz 9'da offline kuyruk)
             if (managerConnection.isDown()) {
@@ -78,13 +83,13 @@ public class HeartbeatTask {
         DtoEventRequest event = DtoEventRequest.builder()
             .eventType(detection.eventType())
             .severity(detection.severity())
-            .rawData(line.raw())
+            .rawData(masker.mask(line.raw()))
             .sourceIp(sourceIp)
             .rule(detection.rule())
             .matchField(detection.field())
-            .matched(cut(detection.matched(), MAX_MATCHED))
+            .matched(cut(masker.mask(detection.matched()), MAX_MATCHED))
             .parser(line.parser())
-            .fields(eventFields(line))
+            .fields(eventFields(line, masker))
             .observedAt(observedAt)
             .queued(false)
             .build();
@@ -101,11 +106,11 @@ public class HeartbeatTask {
         }
     }
 
-    /** Parser alanları; ham satırın aynısı olan alan (raw-line'daki message) tekrar gönderilmez. */
-    private static Map<String, String> eventFields(ParsedLine line) {
+    /** Parser alanları (hassas değerler maskeli); ham satırın aynısı olan alan (raw-line'daki message) tekrar gönderilmez. */
+    private static Map<String, String> eventFields(ParsedLine line, SensitiveDataMasker masker) {
         Map<String, String> fields = new LinkedHashMap<>();
         line.fields().forEach((k, v) -> {
-            if (!v.equals(line.raw())) fields.put(k, cut(v, MAX_FIELD));
+            if (!v.equals(line.raw())) fields.put(k, cut(masker.mask(v), MAX_FIELD));
         });
         return fields;
     }

@@ -69,13 +69,15 @@ public class AgentController extends RestBaseController implements IAgentControl
             throw new CommandExecutionException(MessageType.COMMAND_EXECUTION_FAILED, "Agent not found");
         }
         agent.setLastSeen(Instant.now());
+        boolean inventoryRequested = false;
         if (body != null) {
             agent.setRulesVersion(body.rulesVersion());
+            inventoryRequested = body.inventoryHash() != null && !body.inventoryHash().equals(agent.getInventoryHash());
         }
         agentModelRepository.save(agent);
         ColorLogger.info("Received heartbeat from agent: " + agent.getHostname() + " at isOnline : " + agent.isOnline());
         // Agent kendi sürümüyle karşılaştırır; farklıysa GET /api/agent/rules ile yeni seti çeker
-        return ok(new DtoHeartbeatResponse(ruleService.currentVersion()));
+        return ok(new DtoHeartbeatResponse(ruleService.currentVersion(), inventoryRequested));
     }
 
 

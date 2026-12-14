@@ -30,4 +30,7 @@ public interface EventsRepository extends JpaRepository<Events, Long>, JpaSpecif
 
     @Query("select min(e.timestamp) from Events e where e.sourceIp = :ip and e.rule = :rule and e.timestamp >= :since")
     Instant findFirstTimestamp(@Param("ip") String ip, @Param("rule") String rule, @Param("since") Instant since);
+
+    /** Bir kuralın (sanal yamanın) yakaladığı event sayısı; panelde "kaç saldırı yakaladı". */
+    long countByRule(String rule);
 }

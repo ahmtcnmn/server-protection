@@ -48,6 +48,10 @@ public class Agent {
     @Column(name = "rules_version", length = 64)
     private String rulesVersion;
 
+    // Manager'da saklanan son envanterin hash'i; Agent'ın heartbeat'teki hash'inden farklıysa envanter istenir
+    @Column(name = "inventory_hash", length = 64)
+    private String inventoryHash;
+
     // is_online mantığı — Adım 2.6'da ekleyeceğiz
     @Transient   // Bu alan veritabanına KAYDEDİLMEZ, sadece hesaplanır
     public boolean isOnline() {

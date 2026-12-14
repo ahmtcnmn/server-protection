@@ -26,6 +26,13 @@ public enum MessageType {
     INVALID_ALLOWLIST_ENTRY("Invalid allowlist entry", HttpStatus.BAD_REQUEST),
     INVALID_RULES("Invalid rules", HttpStatus.BAD_REQUEST),
     RULES_NOT_LOADED("Rules not loaded", HttpStatus.NOT_FOUND),
+    INVALID_INVENTORY("Invalid inventory", HttpStatus.BAD_REQUEST),
+    VULNERABILITY_NOT_FOUND("Vulnerability not found", HttpStatus.NOT_FOUND),
+    FINDING_NOT_FOUND("Finding not found", HttpStatus.NOT_FOUND),
+    INVALID_FINDING_STATUS("Invalid finding status", HttpStatus.BAD_REQUEST),
+    VIRTUAL_PATCH_NOT_FOUND("Virtual patch not found", HttpStatus.NOT_FOUND),
+    INVALID_VIRTUAL_PATCH("Invalid virtual patch", HttpStatus.BAD_REQUEST),
+    VIRTUAL_PATCH_STATE_CONFLICT("Virtual patch state does not allow this action", HttpStatus.CONFLICT),
     COMMAND_EXECUTION_FAILED("Command execution failed", HttpStatus.INTERNAL_SERVER_ERROR),
     INVALID_COMMAND_PARAMETERS("Invalid command parameters", HttpStatus.BAD_REQUEST),
 

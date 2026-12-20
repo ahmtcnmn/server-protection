@@ -14,6 +14,10 @@ public class AgentSearch {
         };
     }
 
+    public static Specification<Agent> notRevoked() {
+        return (root, query, criteriaBuilder) -> criteriaBuilder.isNull(root.get("revokedAt"));
+    }
+
     public static Specification<Agent> isOnline(Boolean isOnline) {
         return (root, query, criteriaBuilder) -> {
             if (isOnline == null) {

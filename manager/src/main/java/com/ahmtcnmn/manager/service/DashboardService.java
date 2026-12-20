@@ -29,8 +29,8 @@ public class DashboardService {
     private final DecisionRepository decisionRepository;
 
     public DtoDashboardSummary getSummary() {
-        long totalAgents = agentRepository.count();
-        long onlineAgents = agentRepository.count(AgentSearch.isOnline(true));
+        long totalAgents = agentRepository.countByRevokedAtIsNull();
+        long onlineAgents = agentRepository.count(AgentSearch.notRevoked().and(AgentSearch.isOnline(true)));
 
         Instant startOfToday = LocalDate.now(ZoneOffset.UTC)
             .atStartOfDay(ZoneOffset.UTC)

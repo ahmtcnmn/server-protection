@@ -32,6 +32,8 @@ import lombok.RequiredArgsConstructor;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -93,6 +95,13 @@ public class AgentController extends RestBaseController implements IAgentControl
     @PostMapping("/{id}/commands")
     public DtoCommandResponse sendCommand(@PathVariable Long id, @Valid @RequestBody DtoCommandRequest commandRequest) {
         return commandService.createCommand(id, commandRequest);
+    }
+
+    /** Agent'ı iptal eder (key geçersiz, liste dışı); olay geçmişi korunur. */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> revokeAgent(@PathVariable Long id) {
+        agentService.revokeAgent(id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{id}/commands")

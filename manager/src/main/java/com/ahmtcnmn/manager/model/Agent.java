@@ -52,6 +52,10 @@ public class Agent {
     @Column(name = "inventory_hash", length = 64)
     private String inventoryHash;
 
+    // Panelden iptal edildiyse dolu: API key artık kabul edilmez, liste ve sayımlarda görünmez; olay geçmişi kalır
+    @Column(name = "revoked_at")
+    private Instant revokedAt;
+
     // is_online mantığı — Adım 2.6'da ekleyeceğiz
     @Transient   // Bu alan veritabanına KAYDEDİLMEZ, sadece hesaplanır
     public boolean isOnline() {

@@ -130,7 +130,7 @@ public class DecisionService {
             if (request.agentId() == null) {
                 throw new ValidationException(MessageType.INVALID_DECISION, "AGENT scope için agentId gerekli");
             }
-            target = agentRepository.findById(request.agentId())
+            target = agentRepository.findByIdAndRevokedAtIsNull(request.agentId())
                     .orElseThrow(() -> new ResourceNotFoundException(MessageType.AGENT_NOT_FOUND, "Agent ID: " + request.agentId()));
         }
         Instant expiresAt = Instant.now().plus(Duration.ofMinutes(request.durationMinutes()));

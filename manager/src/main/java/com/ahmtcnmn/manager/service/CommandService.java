@@ -36,7 +36,7 @@ public class CommandService {
     private final AgentRepository agentRepository;
 
     public DtoCommandResponse createCommand(Long agentId, DtoCommandRequest commandRequest){
-        Agent agent = agentRepository.findById(agentId).orElseThrow(()-> new ResourceNotFoundException(MessageType.AGENT_NOT_FOUND , "Agent ID: " + agentId));
+        Agent agent = agentRepository.findByIdAndRevokedAtIsNull(agentId).orElseThrow(()-> new ResourceNotFoundException(MessageType.AGENT_NOT_FOUND , "Agent ID: " + agentId));
         
         Command command = new Command();
         command.setAgent(agent);

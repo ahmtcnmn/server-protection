@@ -17,6 +17,11 @@ export function getAgent(id: number) {
   return apiClient.get<AgentResponse>(`/agents/${id}`).then((r) => r.data);
 }
 
+/** Agent'ı iptal eder: API key geçersiz olur, listeden çıkar; olay geçmişi kalır. */
+export function revokeAgent(id: number) {
+  return apiClient.delete(`/agents/${id}`);
+}
+
 export interface RegisterAgentResult {
   agentId: number;
   apiKey: string; // yalnız bu yanıtta görünür; Manager'da hash'i saklanır

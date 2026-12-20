@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { getAgent } from '../api/agents';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { getAgent, revokeAgent } from '../api/agents';
+import { errorMessage } from '../api/client';
 import { getCommandHistory } from '../api/commands';
 import { getEventTypeBreakdown, listEventsByAgent } from '../api/events';
 import { SendCommandDialog } from '../components/SendCommandDialog';
@@ -19,6 +20,9 @@ export function AgentDetailPage() {
   const [eventsPage, setEventsPage] = useState(0);
   const [commandsPage, setCommandsPage] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   const valid = !Number.isNaN(numericId);
   const overview = usePolling(
@@ -45,6 +49,25 @@ export function AgentDetailPage() {
 
   const [agent, breakdown] = overview.data;
   const isOnline = agent.isOnline;
+  const revoked = agent.revokedAt != null;
+
+  const revoke = () => {
+    if (
+      !window.confirm(
+        `Revoke ${agent.hostname}? Its API key stops working immediately, findings and inventory are deleted. ` +
+          'Events and command history are kept. This cannot be undone.',
+      )
+    )
+      return;
+    setRevoking(true);
+    setRevokeError(null);
+    revokeAgent(agent.id)
+      .then(() => navigate('/agents'))
+      .catch((err) => {
+        setRevokeError(errorMessage(err, 'Agent iptal edilemedi'));
+        setRevoking(false);
+      });
+  };
 
   return (
     <div className="p-container-padding flex flex-col gap-element-gap">
@@ -61,7 +84,8 @@ export function AgentDetailPage() {
           </div>
           <div className="flex items-center gap-4 font-body-sm text-body-sm text-on-surface-variant">
             <span className="flex items-center gap-1">
-              <span className="material-symbols-outlined text-[14px]">cell_tower</span> {isOnline ? 'Online' : 'Offline'}
+              <span className="material-symbols-outlined text-[14px]">cell_tower</span>{' '}
+              {revoked ? `Revoked ${new Date(agent.revokedAt!).toLocaleString()}` : isOnline ? 'Online' : 'Offline'}
             </span>
             <span className="w-1 h-1 rounded-full bg-border" />
             <span className="flex items-center gap-1">
@@ -80,14 +104,27 @@ export function AgentDetailPage() {
             <span className="material-symbols-outlined text-[18px]">filter_list</span>
             All events
           </Link>
-          <button
-            onClick={() => setDialogOpen(true)}
-            className="px-4 py-2 bg-primary-container text-on-primary-container font-headline-sm text-headline-sm font-semibold hover:bg-primary transition-colors rounded flex items-center gap-2 shadow-[0_0_15px_rgba(34,211,238,0.15)]">
-            <span className="material-symbols-outlined text-[18px]">terminal</span>
-            Send Command
-          </button>
+          {!revoked && (
+            <>
+              <button
+                onClick={revoke}
+                disabled={revoking}
+                className="px-4 py-2 bg-surface text-text-primary font-headline-sm text-headline-sm border border-border hover:bg-hover hover:border-error hover:text-error transition-colors rounded flex items-center gap-2 disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[18px]">key_off</span>
+                {revoking ? 'Revoking...' : 'Revoke'}
+              </button>
+              <button
+                onClick={() => setDialogOpen(true)}
+                className="px-4 py-2 bg-primary-container text-on-primary-container font-headline-sm text-headline-sm font-semibold hover:bg-primary transition-colors rounded flex items-center gap-2 shadow-[0_0_15px_rgba(34,211,238,0.15)]">
+                <span className="material-symbols-outlined text-[18px]">terminal</span>
+                Send Command
+              </button>
+            </>
+          )}
         </div>
       </header>
+      {revokeError && <p className="font-body-sm text-body-sm text-error">{revokeError}</p>}
 
       {/* In-Page Tabs */}
       <div className="flex items-center gap-8 border-b border-border">

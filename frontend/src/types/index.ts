@@ -8,6 +8,7 @@ export interface AgentResponse {
   isOnline: boolean;
   lastSeen: string | null;
   createdAt: string;
+  revokedAt: string | null; // dolu → iptal edildi; key geçersiz, yalnız geçmişi görünür
 }
 
 export interface EventResponse {

@@ -12,7 +12,9 @@ public record DtoAgentResponse(
     Instant createdAt,
     String rulesVersion,
     // null → bilinmiyor (Agent sürüm bildirmedi ya da Manager'da kural seti yok)
-    Boolean rulesInSync
+    Boolean rulesInSync,
+    // null → aktif; dolu → panelden iptal edildi (key geçersiz, yalnız geçmişi görünür)
+    Instant revokedAt
 ) {
     public static DtoAgentResponse from(Agent agent, String managerRulesVersion) {
         Boolean inSync = agent.getRulesVersion() == null || managerRulesVersion == null
@@ -24,7 +26,8 @@ public record DtoAgentResponse(
             agent.getLastSeen(),
             agent.getCreatedAt(),
             agent.getRulesVersion(),
-            inSync
+            inSync,
+            agent.getRevokedAt()
         );
     }
 }

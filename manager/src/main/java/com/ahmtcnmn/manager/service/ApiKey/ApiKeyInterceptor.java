@@ -28,7 +28,7 @@ public class ApiKeyInterceptor implements HandlerInterceptor {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             return false;
         }
-        Optional<Agent> agentOptional = agentModelRepository.findByApiKeyHash(HashApiKey.hashApiKey(rawKey));
+        Optional<Agent> agentOptional = agentModelRepository.findByApiKeyHashAndRevokedAtIsNull(HashApiKey.hashApiKey(rawKey));   // iptal edilen key 401
         if (agentOptional.isEmpty()) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             return false;

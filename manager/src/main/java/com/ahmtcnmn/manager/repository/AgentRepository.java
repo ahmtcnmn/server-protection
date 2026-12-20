@@ -11,10 +11,13 @@ import jakarta.validation.constraints.NotBlank;
 
 public interface AgentRepository extends JpaRepository<Agent, Long>, JpaSpecificationExecutor<Agent> {
     
-    Optional<Agent> findByApiKeyHash(String apiKeyHash);
+    Optional<Agent> findByApiKeyHashAndRevokedAtIsNull(String apiKeyHash);
+
+    Optional<Agent> findByIdAndRevokedAtIsNull(Long id);
 
     boolean existsByHostname(@NotBlank String hostname);
-    
 
-    long countByRulesVersion(String rulesVersion);
+    long countByRevokedAtIsNull();
+
+    long countByRulesVersionAndRevokedAtIsNull(String rulesVersion);
 }

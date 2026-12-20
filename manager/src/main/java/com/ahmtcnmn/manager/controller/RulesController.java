@@ -32,8 +32,8 @@ public class RulesController {
     public DtoRulesStatus status() {
         RuleService.Loaded loaded = ruleService.current();
         String version = ruleService.currentVersion();
-        long total = agentRepository.count();
-        long inSync = version == null ? 0 : agentRepository.countByRulesVersion(version);
+        long total = agentRepository.countByRevokedAtIsNull();
+        long inSync = version == null ? 0 : agentRepository.countByRulesVersionAndRevokedAtIsNull(version);
         if (loaded == null) {
             return new DtoRulesStatus(null, null, ruleService.rulesDir().toString(), ruleService.lastError(),
                     ruleService.lastErrorAt(), java.util.List.of(), java.util.List.of(), total, inSync);

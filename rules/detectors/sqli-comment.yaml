@@ -6,7 +6,8 @@ name: sqli-comment
 description: URL'de SQL yorum işareti (zayıf desen, eşiğe tabi)
 eventType: SQL_INJECTION
 severity: 2
-parsers: [nginx-access]
+# Gövdeli satırlar (sentinel_body) önce nginx-access-body ile ayrışır; ikisi de listede olmazsa URL tespiti kapanır
+parsers: [nginx-access-body, nginx-access]
 field: url
 transforms: [urlDecode]
 maxLength: 4096

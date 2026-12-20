@@ -1,12 +1,13 @@
 # İstek URL'inde (path + query, URL-decode edilmiş) kesin SQL injection imzaları.
 # Yalnız url alanına bakar: Referer ya da User-Agent'taki metin event üretmez.
-# POST gövdesi access log'a yazılmadığı için form içindeki saldırılar görülmez.
+# POST gövdesi (sentinel_body) artık loglanıyor ama bu kural ona bakmaz; gövde için sanal yamalar var (Madde 17).
 # Normal bir istekte geçmesi beklenmeyen desenler: ilk eşleşmede engellenir (Madde 5.0).
 name: sqli-strong
 description: URL'de kesin SQL injection imzası
 eventType: SQL_INJECTION
 severity: 5
-parsers: [nginx-access]
+# Gövdeli satırlar (sentinel_body) önce nginx-access-body ile ayrışır; ikisi de listede olmazsa URL tespiti kapanır
+parsers: [nginx-access-body, nginx-access]
 field: url
 transforms: [urlDecode]
 maxLength: 4096

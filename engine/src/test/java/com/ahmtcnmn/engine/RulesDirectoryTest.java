@@ -52,6 +52,26 @@ class RulesDirectoryTest {
         assertTrue(missing.isEmpty(), "Test dosyası olmayan kurallar: " + missing);
     }
 
+    // Agent nginx satırını bu sırayla dener (agent.log-parsers); ilk uyan parser'ın adı detector'ları seçer
+    private static final List<String> AGENT_NGINX_PARSERS = List.of("nginx-access-body", "nginx-access");
+
+    @Test
+    void nginxDetectorsAlsoApplyToBodyFormat() {
+        // Yalnız nginx-access'e bağlı bir detector, sentinel_body açılınca sessizce devre dışı kalır (2026-12-20 VDS)
+        List<String> missing = RULE_SET.detectors().stream()
+                .filter(d -> d.appliesTo("nginx-access") && !d.appliesTo("nginx-access-body"))
+                .map(CompiledDetector::name).toList();
+        assertTrue(missing.isEmpty(), "nginx-access-body'e bağlı olmayan nginx detector'ları: " + missing);
+    }
+
+    @Test
+    void urlSqliIsDetectedInAgentParserOrder() {
+        String line = "203.0.113.7 - - [20/Dec/2026:13:00:00 +0000] \"GET /x?id=1%20UNION%20SELECT%201 HTTP/2.0\" 404 0 \"\" \"curl\" \"\"";
+        LogEngine.Result r = LogEngine.process(RULE_SET, line, AGENT_NGINX_PARSERS);
+        assertEquals("nginx-access-body", r.parsed().parser());
+        assertTrue(r.detections().stream().anyMatch(d -> d.rule().equals("sqli-strong")), "sqli-strong tetiklenmedi: " + r.detections());
+    }
+
     // ---------------------------------------------------------------- parser testleri
 
     @TestFactory

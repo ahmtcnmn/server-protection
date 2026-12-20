@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.ahmtcnmn.agent.watcher.FileLogWatcher;
+import com.ahmtcnmn.agent.watcher.FileLogWatchers;
 import com.ahmtcnmn.agent.watcher.LogLineHandler;
 import com.ahmtcnmn.agent.watcher.ProcessLogWatcher;
 
@@ -17,12 +18,13 @@ import com.ahmtcnmn.agent.watcher.ProcessLogWatcher;
 @Configuration
 public class WatcherConfig {
 
+    // Virgülle birden fazla dosya: her nginx sitesinin access log'u (ör. mtmadana.com.log,api.mtmadana.com.log)
     @Bean
-    public FileLogWatcher nginxLogWatcher(
-            @Value("${agent.log-file-path}") String filePath,
+    public FileLogWatchers nginxLogWatchers(
+            @Value("${agent.log-file-path}") List<String> filePaths,
             @Value("${agent.log-parsers:nginx-access}") List<String> parsers,
             LogLineHandler handler) {
-        return new FileLogWatcher(filePath, parsers, handler);
+        return new FileLogWatchers(filePaths, parsers, handler);
     }
 
     @Bean

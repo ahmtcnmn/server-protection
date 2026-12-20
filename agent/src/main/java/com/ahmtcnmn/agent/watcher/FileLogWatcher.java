@@ -66,7 +66,7 @@ public class FileLogWatcher extends TailerListenerAdapter {
     }
 
     @PreDestroy
-    private void stopLogWatcher() {
+    public void stop() {
         if (tailer != null) {
             tailer.close();            // ← uygulama/restart kapanırken temizle
             ColorLogger.info("KAPAT", "İzleme durduruldu: " + filePath);

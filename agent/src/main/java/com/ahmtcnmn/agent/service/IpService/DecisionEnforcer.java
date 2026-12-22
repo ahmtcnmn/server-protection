@@ -52,7 +52,7 @@ public class DecisionEnforcer {
 
     /** Yeni ya da güncellenen (süresi uzatılan) karar. ufw başarısız olursa false döner. */
     @Transactional
-    public boolean apply(DtoAgentDecision d) {
+    public synchronized boolean apply(DtoAgentDecision d) {
         if (isNeverBlock(d.value())) {
             ColorLogger.warn("ENGEL", d.value() + " asla engellenmeyecekler listesinde, karar #" + d.id() + " uygulanmadı");
             return true;
@@ -84,7 +84,7 @@ public class DecisionEnforcer {
 
     /** Kaldırılan ya da süresi dolan karar. */
     @Transactional
-    public void remove(DtoAgentDecision d, String why) {
+    public synchronized void remove(DtoAgentDecision d, String why) {
         AppliedDecision a = appliedRepository.findById(d.id()).orElse(null);
         if (a == null) {
             return; // bu Agent'ta hiç uygulanmamış (ya da zaten yerelde kaldırılmış)
@@ -104,7 +104,7 @@ public class DecisionEnforcer {
      * H2 kaydını bu listeyle değiştirir, ufw'deki sentinel kurallarını eşitler.
      */
     @Transactional
-    public void replaceAll(Collection<DtoAgentDecision> active) {
+    public synchronized void replaceAll(Collection<DtoAgentDecision> active) {
         appliedRepository.deleteAllInBatch();
         Instant now = Instant.now();
         for (DtoAgentDecision d : active) {
@@ -121,7 +121,7 @@ public class DecisionEnforcer {
 
     /** ufw'deki sentinel kurallarını H2'deki kararlarla eşitler. Yalnız "sentinel:" yorumlu kurallara dokunur. */
     @Transactional(readOnly = true)
-    public void reconcileUfw() {
+    public synchronized void reconcileUfw() {
         Set<String> desired = appliedRepository.findAll().stream()
                 .map(AppliedDecision::getValue).collect(Collectors.toCollection(HashSet::new));
         Map<String, Integer> present;
@@ -144,7 +144,7 @@ public class DecisionEnforcer {
 
     /** Manager'dan DELETED gelmediyse (ulaşılamıyorsa) süresi çoktan dolmuş kararları yerelde kaldırır. */
     @Transactional
-    public void expireLocally(ManagerConnection connection) {
+    public synchronized void expireLocally(ManagerConnection connection) {
         Instant limit = Instant.now().minus(LOCAL_EXPIRY_GRACE);
         for (AppliedDecision a : appliedRepository.findByExpiresAtBefore(limit)) {
             remove(new DtoAgentDecision(a.getDecisionId(), a.getValue(), null, a.getExpiresAt()),

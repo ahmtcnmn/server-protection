@@ -13,7 +13,7 @@ public class ColorLogger {
         System.out.println(
                 Ansi.ansi()
                         .fg(Ansi.Color.GREEN)
-                        .a("[-------------------INFO] ")
+                        .a("[-INFO-] ")
                         .a(message)
                         .reset()
         );
@@ -25,7 +25,7 @@ public class ColorLogger {
         System.out.println(
                 Ansi.ansi()
                         .fg(Ansi.Color.YELLOW)
-                        .a("[-------------------WARN] ")
+                        .a("[-WARN-] ")
                         .a(message)
                         .reset()
         );
@@ -37,7 +37,7 @@ public class ColorLogger {
         System.out.println(
                 Ansi.ansi()
                         .fg(Ansi.Color.RED)
-                        .a("[-------------------ERROR] ")
+                        .a("[-ERROR-] ")
                         .a(message)
                         .reset()
         );
@@ -49,7 +49,7 @@ public class ColorLogger {
         System.out.println(
                 Ansi.ansi()
                         .fgBrightBlue()
-                        .a("[-------------------DEBUG] ")
+                        .a("[-DEBUG-] ")
                         .a(message)
                         .reset()
         );
@@ -61,7 +61,7 @@ public class ColorLogger {
         System.out.println(
                 Ansi.ansi()
                         .fgBrightGreen()
-                        .a("[-------------------SUCCESS] ")
+                        .a("[-SUCCESS-] ")
                         .a(message)
                         .reset()
         );

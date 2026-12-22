@@ -12,6 +12,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.bucket4j.Bucket;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,11 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws JsonProcessingException, IOException  {
+        // Long-poll (DeferredResult) yanıtı dönerken interceptor'lar ikinci kez çalışır: kontrol ilk istekte yapıldı,
+        // tekrar etmek kovadan ikinci jeton düşürür ve fazladan DB sorgusu atar (Madde 16.5)
+        if (request.getDispatcherType() == DispatcherType.ASYNC) {
+            return true;
+        }
         String apiKey = request.getHeader("X-API-KEY");
         if (apiKey == null) {
             return true;   // API key yoksa zaten ApiKeyInterceptor reddedecek, burada uğraşmaya gerek yok

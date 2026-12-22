@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -60,6 +61,9 @@ public class DecisionService {
     private final EventsRepository eventsRepository;
 
     private final AllowlistCache allowlistCache;
+
+    // Değişiklik commit edilince bekleyen decision stream isteklerini uyandırmak için (Madde 16.5)
+    private final ApplicationEventPublisher eventPublisher;
 
     // Tespit kuralının (action: block) verdiği ban süresi
     @Value("${security.ban-duration:1h}")
@@ -278,7 +282,8 @@ public class DecisionService {
 
     private void save(Decision d, DecisionChangeAction action) {
         decisionRepository.save(d);
-        decisionChangeRepository.save(new DecisionChange(d, action));
+        DecisionChange change = decisionChangeRepository.save(new DecisionChange(d, action));
+        eventPublisher.publishEvent(new DecisionChangedEvent(change.getId()));
     }
 
     private boolean appliesTo(Decision d, Agent agent) {

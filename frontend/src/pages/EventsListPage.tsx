@@ -6,6 +6,7 @@ import { AttackDetails } from '../components/AttackDetails';
 import { SeverityBadge } from '../components/SeverityBadge';
 import { usePolling } from '../hooks/usePolling';
 import { severityToLevel } from '../lib/mappers';
+import { getRulesStatus } from '../api/rules';
 import { EVENT_TYPES, type EventResponse } from '../types';
 
 function formatRawData(rawData: string) {
@@ -50,6 +51,9 @@ export function EventsListPage() {
   }, [agentId, type, search, from, to, severityMin]);
 
   const { data: agentsPage } = usePolling(() => listAgents({ page: 0, size: 100, sort: 'hostname,asc' }), [], 0);
+  // Filtre: sistemin ürettiği sabit türler + kural setindeki (yeni kurallar ve sanal yamalar dahil) türler
+  const { data: rules } = usePolling(getRulesStatus, [], 0);
+  const eventTypes = [...new Set<string>([...EVENT_TYPES, ...(rules?.detectors.map((d) => d.eventType) ?? [])])].sort();
 
   const { data: pageData, loading, error } = usePolling(
     () =>
@@ -142,7 +146,7 @@ export function EventsListPage() {
             <label className="font-label-caps text-label-caps text-on-surface-variant">Event Type</label>
             <select value={type} onChange={(e) => setType(e.target.value)} className={inputClass}>
               <option value="">All Types</option>
-              {EVENT_TYPES.map((t) => (
+              {eventTypes.map((t) => (
                 <option key={t} value={t}>
                   {t}
                 </option>

@@ -87,13 +87,14 @@ export function AgentsListPage() {
                   <th className="py-3 px-4 font-label-caps text-label-caps text-on-surface-variant w-12 text-center">Status</th>
                   <th className="py-3 px-4 font-label-caps text-label-caps text-on-surface-variant">Hostname</th>
                   <th className="py-3 px-4 font-label-caps text-label-caps text-on-surface-variant">Last Seen</th>
+                  <th className="py-3 px-4 font-label-caps text-label-caps text-on-surface-variant">Rules</th>
                   <th className="py-3 px-4 font-label-caps text-label-caps text-on-surface-variant">Registered</th>
                 </tr>
               </thead>
               <tbody className="font-data-mono text-data-mono text-text-primary divide-y divide-border">
                 {agents.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="py-6 px-4 text-center text-on-surface-variant font-body-sm text-body-sm">
+                    <td colSpan={5} className="py-6 px-4 text-center text-on-surface-variant font-body-sm text-body-sm">
                       No agents found.
                     </td>
                   </tr>
@@ -114,6 +115,11 @@ export function AgentsListPage() {
                       <td className={`py-2 px-4 ${status === 'offline' ? 'text-on-surface-variant' : ''}`}>{agent.hostname}</td>
                       <td className={`py-2 px-4 ${status === 'offline' ? 'text-warning' : 'text-on-surface-variant'}`}>
                         {agent.lastSeen ? new Date(agent.lastSeen).toLocaleString() : '—'}
+                      </td>
+                      <td className="py-2 px-4 font-body-sm text-body-sm" title={agent.rulesVersion ? `Agent rules version ${agent.rulesVersion}` : 'Agent has not reported a rules version'}>
+                        {agent.rulesInSync === true && <span className="text-success">in sync</span>}
+                        {agent.rulesInSync === false && <span className="text-warning">outdated ({agent.rulesVersion})</span>}
+                        {agent.rulesInSync == null && <span className="text-on-surface-variant">—</span>}
                       </td>
                       <td className="py-2 px-4 text-on-surface-variant">{new Date(agent.createdAt).toLocaleString()}</td>
                     </tr>

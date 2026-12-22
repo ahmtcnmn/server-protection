@@ -9,6 +9,8 @@ export interface AgentResponse {
   lastSeen: string | null;
   createdAt: string;
   revokedAt: string | null; // dolu → iptal edildi; key geçersiz, yalnız geçmişi görünür
+  rulesVersion: string | null; // Agent'ın çalıştırdığı kural sürümü (heartbeat)
+  rulesInSync: boolean | null; // null → bilinmiyor (Agent sürüm bildirmedi ya da Manager'da kural seti yok)
 }
 
 export interface EventResponse {
@@ -78,7 +80,8 @@ export interface CommandResponse {
 }
 
 // Agent'taki detector'ların ve executor'ların ürettiği event tipleri
-export const EVENT_TYPES = ['SQL_INJECTION', 'DB_AUTH_FAILURE', 'SUSPICIOUS_SYSTEM_ACTIVITY', 'IP_BLOCKED'] as const;
+// Kural setinde tanımlı olmayan ama sistemin ürettiği türler; Events filtresi bunlara /api/rules'taki türleri ekler
+export const EVENT_TYPES = ['SQL_INJECTION', 'DB_AUTH_FAILURE', 'SUSPICIOUS_SYSTEM_ACTIVITY', 'IP_BLOCKED', 'VIRTUAL_PATCH'] as const;
 
 // Agent'ın desteklediği komutlar (CommandExecutor implementasyonları).
 // IP engelleme komutla değil, ban kararlarıyla (Blocks sayfası) yapılır.
@@ -121,4 +124,152 @@ export interface AllowlistEntry {
 export interface AllowlistCreated {
   entry: AllowlistEntry;
   revokedDecisions: number;
+}
+
+// Madde 17: zafiyet bulguları (GET /api/vulnerabilities/findings, DtoFinding)
+export type FindingPriority = 'P1' | 'P2' | 'P3';
+export type FindingStatus = 'OPEN' | 'ACCEPTED_RISK' | 'VIRTUALLY_PATCHED' | 'FIXED';
+
+export interface Finding {
+  id: number;
+  agentId: number;
+  hostname: string;
+  vulnerabilityId: string;
+  source: string;
+  aliases: string[];
+  summary: string | null;
+  cvss: number | null;
+  severityLabel: string | null;
+  kev: boolean;
+  epss: number | null;
+  publishedAt: string | null;
+  ecosystem: string;
+  packageName: string;
+  binaries: string[];
+  installedVersion: string;
+  fixedVersion: string | null;
+  path: string | null;
+  exposed: boolean;
+  priority: FindingPriority;
+  status: FindingStatus;
+  firstSeen: string;
+  lastSeen: string;
+  closedAt: string | null;
+  recommendedCommand: string | null;
+  references: string[];
+}
+
+export interface VulnerabilitySummary {
+  openByPriority: Record<FindingPriority, number>;
+  open: number;
+  acceptedRisk: number;
+  virtuallyPatched: number;
+  fixed: number;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
+  sources: Record<string, boolean>;
+}
+
+// Madde 17.6: sanal yama yaşam döngüsü (GET /api/virtual-patches, DtoVirtualPatch)
+export type VirtualPatchStatus = 'REQUESTED' | 'DRAFT' | 'TESTED' | 'APPROVED' | 'MONITOR' | 'ENFORCE' | 'RETIRED' | 'REJECTED';
+
+export interface VirtualPatch {
+  id: number;
+  vulnerabilityId: string;
+  vulnerabilitySummary: string | null;
+  ruleName: string;
+  status: VirtualPatchStatus;
+  yaml: string | null;
+  testsYaml: string | null;
+  testReport: string | null; // JSON metni, bkz. GateReport
+  createdBy: string | null;
+  requestedBy: string | null;
+  approvedBy: string | null;
+  rejectReason: string | null;
+  announcedAt: string | null;
+  requestedAt: string | null;
+  draftedAt: string | null;
+  testedAt: string | null;
+  approvedAt: string | null;
+  deployedAt: string | null;
+  enforcedAt: string | null;
+  retiredAt: string | null;
+  protectionDelaySeconds: number | null; // duyuru → monitor
+  enforceDelaySeconds: number | null; // duyuru → engelleme
+  hits: number;
+}
+
+/** Test kapısı raporu (VirtualPatchService.gate). */
+export interface GateReport {
+  passed: boolean;
+  schema?: { ok: boolean; error?: string };
+  tests?: {
+    detector: string | null;
+    cases: { kind: 'MATCH' | 'NO_MATCH' | 'KNOWN_FALSE_POSITIVE'; name: string | null; passed: boolean; message: string | null }[];
+    error: string | null;
+  };
+  replay?: { skipped?: string; files?: number; lines?: number; hits?: number; samples?: string[] };
+  warnings?: string[];
+}
+
+// Madde 17.2: yazılım envanteri (GET /api/inventory?agentId=, DtoInventoryResponse)
+export interface InventoryItem {
+  ecosystem: string;
+  name: string;
+  sourceName: string | null;
+  version: string;
+  path: string | null;
+  exposed: boolean;
+}
+
+export interface InventoryResponse {
+  agentId: number;
+  hostname: string;
+  snapshotId: number | null; // null → Agent henüz envanter göndermedi
+  hash: string | null;
+  os: string | null;
+  receivedAt: string | null;
+  matchedAt: string | null;
+  snapshotCount: number;
+  items: InventoryItem[];
+  changes: {
+    previousAt: string | null; // null → ilk envanter
+    added: InventoryItem[];
+    removed: InventoryItem[];
+    changed: { ecosystem: string; name: string; path: string | null; fromVersion: string; toVersion: string }[];
+  };
+}
+
+// Madde 4.5: kural seti durumu (GET /api/rules, DtoRulesStatus). Engine record'ları olduğu gibi gelir.
+export interface RuleCondition {
+  field: string | null; // null → ham satır
+  transforms: string[];
+  patterns: string[];
+}
+
+export interface RuleDetector {
+  name: string;
+  description: string | null;
+  eventType: string;
+  severity: number;
+  parsers: string[];
+  conditions: RuleCondition[];
+  maxLength: number;
+  action: { mode: string; threshold: number; window: string | number } | null;
+  meta: { cve: string[]; source: string | null; createdBy: string | null; approvedBy: string | null; createdAt: string | number[] | null } | null;
+  virtualPatch: boolean;
+  appliesTo: { ecosystem: string; name: string; versionRange: string }[];
+  file: string | null;
+}
+
+export interface RulesStatus {
+  version: string | null;
+  loadedAt: string | null;
+  rulesDir: string;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  parsers: { name: string; description: string | null; file: string | null }[];
+  detectors: RuleDetector[];
+  agentsTotal: number;
+  agentsInSync: number;
 }

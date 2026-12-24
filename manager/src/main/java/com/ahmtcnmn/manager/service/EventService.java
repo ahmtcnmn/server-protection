@@ -10,6 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
+import com.ahmtcnmn.engine.scenario.ThresholdCounter;
 import com.ahmtcnmn.engine.spec.ActionSpec;
 import com.ahmtcnmn.manager.Libs.ColorLogger;
 import com.ahmtcnmn.manager.Search.EventSearch;
@@ -36,6 +37,9 @@ public class EventService {
     private final EventsRepository eventsRepository;
 
     private final RuleService ruleService;
+
+    // Kural eşiği sayacı (bellekte; Manager yeniden başlayınca sayımlar sıfırlanır, alert ve kararlar DB'de kalır)
+    private final ThresholdCounter thresholdCounter = new ThresholdCounter();
 
     public List<DtoEventTypeCount> getEventTypeBreakdown(Long agentId) {
         List<EventTypeCount> rawCounts = eventsRepository.countByEventType(agentId);
@@ -116,29 +120,14 @@ public class EventService {
     /**
      * Kuralın eylemine göre karar: action.mode=block ise aynı IP'den action.window içinde action.threshold kadar
      * bu kurala ait event varsa ban. monitor modundaki ya da Manager'ın tanımadığı kurallar yalnız kaydedilir.
+     * Sayım engine'deki ThresholdCounter ile bellekte yapılır (Madde 9): Agent'ın Replay modu aynı sınıfı kullanır,
+     * canlı ile Replay aynı kararı verir. Kuyruktan gelen event'ler buraya hiç gelmez, sayıma da girmez.
      */
     public void checkThreatThreshold(Events savedEvent) {
-        String ip = savedEvent.getSourceIp();
-        if (ip == null || "unknown".equals(ip)) {
-            return;
-        }
         ActionSpec action = ruleService.action(savedEvent.getRule()).orElse(null);
-        if (action == null || action.mode() != ActionSpec.Mode.BLOCK) {
-            return;
-        }
-
-        Instant now = Instant.now();
-        Instant since = now.minus(action.window());
-        long recentCount = action.threshold() == 1 ? 1 : eventsRepository.count(
-            EventSearch.hasSourceIp(ip)
-                .and(EventSearch.hasRule(savedEvent.getRule()))
-                .and(EventSearch.timestampBetween(since, now))
-        );
-
-        if (recentCount >= action.threshold()) {
-            // Whitelist, mükerrer ban ve süre kontrolü DecisionService'te
-            decisionService.raiseScenario("rule:" + savedEvent.getRule(), savedEvent.getAgent(), ip,
-                    savedEvent.getRule(), since, recentCount);
-        }
+        thresholdCounter.record(savedEvent.getRule(), savedEvent.getSourceIp(), action, savedEvent.getTimestamp())
+                // Whitelist, mükerrer ban ve süre kontrolü DecisionService'te
+                .ifPresent(hit -> decisionService.raiseScenario("rule:" + hit.rule(), savedEvent.getAgent(), hit.ip(),
+                        hit.rule(), hit.windowStart(), hit.count()));
     }
 }

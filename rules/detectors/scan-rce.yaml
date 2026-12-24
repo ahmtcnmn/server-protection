@@ -1,0 +1,30 @@
+# İstek URL'inde uzaktan kod çalıştırma (RCE) ve hassas dosya okuma denemeleri (Madde 16.1 sonrası, 2026-12-24).
+# Desenler VDS'teki 4 aylık gerçek trafikte görülen taramalardan çıkarıldı: NEMESIIS (.NET kodu, Exchange/Citrix/RDWeb
+# yollarına), Struts OGNL, komut enjeksiyonu ($(wget ...)), path traversal (../etc/passwd), Vite geliştirme sunucusu
+# açığı, php-cgi (allow_url_include), GPON router. Bunlar eskiden sqli-comment'e yanlış etiketle takılıyordu.
+# Normal bir istekte geçmesi beklenmeyen desenler: ilk eşleşmede engellenir (kullanıcı kararı: beklemeden ban).
+# Ban kararı olay türüne değil kuralın action'ına göre verilir; IP_BLOCKED olayının kuralı olmadığı için eşiğe girmez.
+name: scan-rce
+description: URL'de uzaktan kod çalıştırma ya da hassas dosya okuma denemesi
+eventType: RCE_ATTEMPT
+severity: 5
+parsers: [nginx-access-body, nginx-access]
+field: url
+transforms: [urlDecode, urlDecode]
+maxLength: 4096
+action: { mode: block, threshold: 1, window: 60s }
+patterns:
+  # NEMESIIS: URL'ye gömülü .NET kodu
+  - '(?i)#if\s+p=0|httpcontext\.current'
+  # Log4Shell, Struts/Confluence OGNL
+  - '(?i)\$\{\s*jndi:|[$%]\{\s*\(#|@java\.lang\.runtime@'
+  # Komut enjeksiyonu: $(wget ...), `id`, ; curl http://, | sh
+  - '(?i)\$\(\s*(wget|curl|sh|bash|nc|ncat|id|whoami|cat|uname)\b|`\s*(wget|curl|id|whoami|uname)\b|;\s*(wget|curl)\s+\S*\s*https?://|\|\s*(sh|bash)\b'
+  # Path traversal: art arda 3 kez ../ ya da doğrudan sistem dosyası (ReDoS kontrolü .{0,N}? ile aramayı reddetti)
+  - '(?i)(\.\.[/\\]){3}|/etc/(passwd|shadow)\b|\b(win|boot)\.ini\b|/proc/self/environ'
+  # Vite geliştirme sunucusu açığı (dosya sistemi erişimi)
+  - '(?i)__vite-browser-external|/@fs/'
+  # php-cgi argüman enjeksiyonu (CVE-2024-4577), PHP wrapper
+  - '(?i)allow_url_include|auto_prepend_file|php://(input|filter)'
+  # GPON router RCE
+  - '(?i)/gponform/diag_form'

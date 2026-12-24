@@ -11,10 +11,38 @@ match:
     matched: "' OR 1="
   - name: Çift tırnak + and
     line: '203.0.113.7 - - [03/Nov/2026:14:00:00 +0300] "GET /a?u=x%22%20and%202=2 HTTP/1.1" 200 1 "-" "curl"'
-  - name: sleep() ile zaman tabanlı
-    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%20AND%20SLEEP(5) HTTP/1.1" 200 0 "-" "sqlmap/1.8"'
+  - name: pg_sleep ile zaman tabanlı (Task 2'deki \bsleep hatası, 16.2)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%3BSELECT%20pg_sleep(5) HTTP/1.1" 200 0 "-" "sqlmap/1.8"'
+  - name: benchmark ile zaman tabanlı
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%20AND%20BENCHMARK(5000000,MD5(1)) HTTP/1.1" 200 0 "-" "curl"'
+    matched: BENCHMARK(
+  - name: WAITFOR DELAY (MSSQL)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%27%3BWAITFOR%20DELAY%20%270:0:5%27-- HTTP/1.1" 200 0 "-" "curl"'
+  - name: WHERE 5=5 ile sorgu kapatma
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=-1%29%20WHERE%207=7%20OR%201=2 HTTP/1.1" 200 0 "-" "sqlmap/1.8"'
+    matched: WHERE 7=7
+  - name: Yığılmış sorgu (;SELECT)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%3Bselect%20count(*)%20from%20users HTTP/1.1" 200 0 "-" "curl"'
+  - name: CASE WHEN ile koşullu çıkarım
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=(CASE%20WHEN%20(1=1)%20THEN%201%20ELSE%200%20END) HTTP/1.1" 200 0 "-" "curl"'
+  - name: Hata tabanlı fonksiyon (updatexml)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%20AND%20updatexml(1,concat(0x7e,version()),1) HTTP/1.1" 200 0 "-" "curl"'
+    matched: updatexml(
+  - name: CHR() birleştirme
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%27||chr(65)||chr(66)||%27 HTTP/1.1" 200 0 "-" "curl"'
+  - name: Meta tablo (information_schema)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?q=x%20from%20information_schema.tables HTTP/1.1" 200 0 "-" "curl"'
+    matched: information_schema
+  - name: ORDER BY ile sütun sayısı yoklama
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%20ORDER%20BY%205-- HTTP/1.1" 200 0 "-" "curl"'
+  - name: '@@version'
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%20AND%201=@@version HTTP/1.1" 200 0 "-" "curl"'
+    matched: '@@version'
   - name: DROP TABLE
     line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1;DROP%20TABLE%20users HTTP/1.1" 200 0 "-" "curl"'
+  - name: Çift URL-encode (D7)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%2520UNION%2520SELECT%25201 HTTP/1.1" 200 0 "-" "curl"'
+    matched: UNION SELECT
   - name: IPv6 kaynaklı saldırı
     line: '2001:db8::7 - - [03/Nov/2026:14:00:00 +0300] "GET /x?id=1%20UNION%20SELECT%201 HTTP/1.1" 200 0 "-" "curl"'
   - name: Gövdeli log biçiminde (sentinel_body) URL'deki saldırı
@@ -32,6 +60,16 @@ noMatch:
     line: '6.6.6.6 - - [03/Nov/2026:00:24:05 +0000] "GET / HTTP/1.1" 200 0 "-" "x UNION SELECT 1"'
   - name: Kelime olarak "union" ve "select"
     line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /blog/european-union?select=all HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: Düz sleep() araması (sqli-medium'un işi, tek istekte engel olmamalı; Task 2 yanlış alarmı)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /search?q=python+sleep%28%29+function HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: Tırnaksız tautology (sqli-medium'un işi)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?id=1%20or%205=5 HTTP/1.1" 200 0 "-" "curl"'
+  - name: Next.js font dosyası (VDS gerçek trafiği)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /_next/static/media/inter-cyrillic-ext-700-normal.3ckkpi--x2os1.woff2 HTTP/2.0" 200 0 "-" "Mozilla"'
+  - name: order kelimesi ve sayı (sorgu dışında)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /orders?sort=order+by+date&page=2 HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: Yalın yüzde işareti (çift decode bozmamalı)
+    line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /x?q=100%25+indirim HTTP/1.1" 200 0 "-" "Mozilla"'
   - name: sleep kelimesi parantezsiz
     line: '1.2.3.4 - - [01/Jan/2026:00:00:00 +0000] "GET /blog/sleep-tips HTTP/1.1" 200 0 "-" "Mozilla"'
   - name: Yalnız SQL yorumu (sqli-comment'in işi, burada ilk istekte engel olmamalı)

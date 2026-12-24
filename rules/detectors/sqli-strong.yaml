@@ -2,6 +2,9 @@
 # Yalnız url alanına bakar: Referer ya da User-Agent'taki metin event üretmez.
 # POST gövdesi (sentinel_body) artık loglanıyor ama bu kural ona bakmaz; gövde için sanal yamalar var (Madde 17).
 # Normal bir istekte geçmesi beklenmeyen desenler: ilk eşleşmede engellenir (Madde 5.0).
+# Doğal metinde geçebilen desenler (tırnaksız "or 5=5", "(select", düz "sleep(") burada değil, sqli-medium'da (eşikli).
+# Desenler bağımsız sette ölçüldü (Madde 16.1/16.3, eval/): HttpParamsDataset + CSIC 2010 dev bölümü ve
+# VDS'teki 4 aylık gerçek trafik (104 bin istek) üzerinde yeni desenlerden yanlış alarm çıkmadı.
 name: sqli-strong
 description: URL'de kesin SQL injection imzası
 eventType: SQL_INJECTION
@@ -9,11 +12,28 @@ severity: 5
 # Gövdeli satırlar (sentinel_body) önce nginx-access-body ile ayrışır; ikisi de listede olmazsa URL tespiti kapanır
 parsers: [nginx-access-body, nginx-access]
 field: url
-transforms: [urlDecode]
+# İki kez çözülür: %2527 gibi çift kodlanmış yükler de yakalanır (Madde 16.1 D7); yalın % ("100%") bozulmaz
+transforms: [urlDecode, urlDecode]
 maxLength: 4096
 action: { mode: block, threshold: 1, window: 60s }
 patterns:
   # ' OR 1=1, " and 2=
   - '(?i)(''|")\s*(or|and)\s*(''|")?\d+(''|")?\s*='
   - '(?i)union\s+(all\s+)?select'
-  - '(?i)\b(drop\s+table|xp_cmdshell|sleep\s*\()'
+  - '(?i)\b(drop\s+table|xp_cmdshell)\b'
+  # WHERE 5=5 (sqlmap'in sorgu kapatma kalıbı)
+  - '(?i)\bwhere\s+\(*\d+\s*=\s*\d+'
+  # Yığılmış sorgu: ;SELECT, ;DROP ...
+  - ';\s*(?i:select|drop|insert|update|delete|call|exec|execute|begin|declare|waitfor|shutdown)\b'
+  - '(?i)\bcase\s+when\b.{0,80}?\bthen\b'
+  # Zaman tabanlı: pg_sleep, benchmark, waitfor delay ... (düz sleep( sqli-medium'da)
+  - '(?i)(?<![a-z0-9])(pg_sleep|benchmark|randomblob|generate_series)\s*\(|waitfor\s+delay|dbms_pipe\.receive_message|dbms_lock\.sleep'
+  # Hata/çıkarım tabanlı SQL fonksiyonları
+  - '(?i)\b(extractvalue|updatexml|make_set|elt|regexp_substring|utl_inaddr\.get_host_name|load_file|ctxsys\.drithsx\.sn|xmltype|crypt_key)\s*\('
+  # CHR(65)||CHR(66) ile metin kurma
+  - '(?i)\b(chr|char)\s*\(\s*\d+\s*\)\s*(\|\||\+|,)'
+  # Veritabanı meta tabloları
+  - '(?i)\b(information_schema|sysibm\.|master\.\.sys|sysobjects|sysusers|syscolumns|pg_catalog|all_tables|user_tables|mysql\.user|sqlite_master|msysaccessobjects)\b|rdb\$'
+  # ORDER BY 3-- (sütun sayısı yoklama)
+  - '(?i)\border\s+by\s+\d+\s*($|--|#|/\*|,)'
+  - '(?i)@@(version|datadir|hostname|servername)'

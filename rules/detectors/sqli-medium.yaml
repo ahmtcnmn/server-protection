@@ -1,0 +1,22 @@
+# İstek URL'inde SQL injection'a özgü ama doğal metinde de geçebilen desenler (Madde 16.1, iki katmanlı yapı).
+# Örnek: tırnaksız "or 5=5", "(select", "sleep(". Bir arama kutusuna "python sleep() function" yazan kullanıcı
+# tek istekte banlanmasın diye eşik 2: aynı IP'den 60 sn içinde 2 eşleşme gerekir. sqlmap gibi araçlar onlarca
+# istek attığı için pratikte gecikme yaratmaz. Kesin imzalar sqli-strong'da (eşik 1).
+# CGNAT: bir mobil IP'yi engellemek o IP'yi paylaşan herkesi keser.
+name: sqli-medium
+description: URL'de SQL injection'a özgü ama doğal metinde de geçebilen desen (eşiğe tabi)
+eventType: SQL_INJECTION
+severity: 4
+parsers: [nginx-access-body, nginx-access]
+field: url
+# İki kez çözülür: %2527 gibi çift kodlanmış yükler de yakalanır (Madde 16.1 D7); yalın % ("100%") bozulmaz
+transforms: [urlDecode, urlDecode]
+maxLength: 4096
+action: { mode: block, threshold: 2, window: 60s }
+patterns:
+  # Tırnaksız tautology: 1 or 5=5, and 3>2
+  - '(?i)\b(or|and)\s+\(*\s*\d+\s*(=|<|>|like)\s*\(*\s*\d+'
+  # Alt sorgu: (SELECT ...
+  - '(?i)\(\s*select\b'
+  # Düz sleep( (pg_sleep sqli-strong'da)
+  - '(?i)(?<![a-z0-9_])sleep\s*\('

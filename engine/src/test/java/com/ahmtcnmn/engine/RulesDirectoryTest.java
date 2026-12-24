@@ -124,7 +124,13 @@ class RulesDirectoryTest {
     Stream<DynamicNode> virtualPatches() throws IOException {
         Path dir = RULES.resolve("tests/virtual-patches");
         boolean anyPatch = RULE_SET.detectors().stream().anyMatch(d -> d.spec().virtualPatch());
-        return anyPatch || Files.isDirectory(dir) ? detectorTests(testFiles("virtual-patches"), true) : Stream.empty();
+        // Yama varsa test dosyası zorunlu. Yama yoksa boş klasör atlanır: emekliye ayrılan son yama dosyalarını siler
+        // ama klasörü bırakır (2026-12-22 D3 sonrası test bu yüzden düşüyordu).
+        boolean anyTestFile;
+        try (Stream<Path> s = Files.isDirectory(dir) ? Files.list(dir) : Stream.empty()) {
+            anyTestFile = s.anyMatch(p -> p.toString().endsWith(".yaml"));
+        }
+        return anyPatch || anyTestFile ? detectorTests(testFiles("virtual-patches"), true) : Stream.empty();
     }
 
     private static Stream<DynamicNode> detectorTests(Stream<Path> files, boolean virtualPatch) {

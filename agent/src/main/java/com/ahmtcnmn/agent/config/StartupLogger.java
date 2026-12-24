@@ -16,9 +16,6 @@ public class StartupLogger {
     @Value("${agent.log.debug:false}")
     private boolean debug;
 
-    @Value("${server.port:8080}")
-    private int port;
-
     @Value("${manager.base-url}")
     private String managerBaseUrl;
 
@@ -29,7 +26,7 @@ public class StartupLogger {
 
     @EventListener(ApplicationReadyEvent.class)
     void onReady() {
-        ColorLogger.success("BAŞLAT", "Agent hazır | port " + port + " | Manager " + managerBaseUrl
+        ColorLogger.success("BAŞLAT", "Agent hazır | Manager " + managerBaseUrl
                 + (debug ? " | debug açık" : ""));
     }
 }

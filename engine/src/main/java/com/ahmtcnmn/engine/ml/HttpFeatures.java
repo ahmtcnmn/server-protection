@@ -33,6 +33,16 @@ public final class HttpFeatures {
 
     private HttpFeatures() {}
 
+    /**
+     * Modelin girdisi: gövde varsa (sentinel_body, ya da CSIC POST) sorgu kısmına eklenir; POST parametreleri de görülsün.
+     * ml/features.py request() ile aynı. "-" nginx'in boş gövde yazımı.
+     */
+    public static String request(String url, String body) {
+        String u = url == null ? "" : url;
+        if (body == null || body.isEmpty() || body.equals("-")) return u;
+        return u + (u.indexOf('?') >= 0 ? "&" : "?") + body;
+    }
+
     public static float[] of(String method, String url) {
         byte[] raw = (url == null ? "" : url).getBytes(StandardCharsets.UTF_8);
         int q = indexOf(raw, (byte) '?', 0);

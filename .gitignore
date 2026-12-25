@@ -20,3 +20,4 @@ eval/data/
 # ML sanal ortamı ve eğitim çıktıları (Madde 11)
 ml/.venv/
 ml/data/
+__pycache__/

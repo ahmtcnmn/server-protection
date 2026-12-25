@@ -70,6 +70,25 @@ def main():
             f.write(method + "\t" + url + "\t" + "\t".join(vals) + "\n")
     print(f"{len(samples)} satır → {OUT.relative_to(ROOT)}")
 
+    # ONNX aynılığı: küçük bir test modeli (golden satırlarıyla eğitilir) + onnxruntime'ın Python'da verdiği skorlar.
+    # Java OnnxModelTest aynı model ve aynı feature'larla aynı skorları üretmeli.
+    import numpy as np
+    import onnxruntime as ort
+    from skl2onnx import to_onnx
+    from sklearn.ensemble import IsolationForest
+    X = np.array([features(m, u) for m, u in samples], dtype=np.float32)
+    model = IsolationForest(n_estimators=10, max_samples=64, random_state=SEED).fit(X)
+    onx = to_onnx(model, X[:1], target_opset={"": 17, "ai.onnx.ml": 3})
+    mpath = OUT.parent / "test-iforest.onnx"
+    mpath.write_bytes(onx.SerializeToString())
+    sess = ort.InferenceSession(str(mpath))
+    scores = np.asarray(sess.run(None, {sess.get_inputs()[0].name: X})[1]).ravel()
+    with open(OUT.parent / "golden-scores.tsv", "w", encoding="utf-8", newline="\n") as f:
+        f.write("# test-iforest.onnx ile onnxruntime (Python) skorları; satırlar golden-features.tsv ile aynı sırada\n")
+        for v in scores:
+            f.write(repr(float(v)) + "\n")
+    print(f"test modeli {mpath.stat().st_size // 1024} KB, {len(scores)} skor")
+
 
 if __name__ == "__main__":
     main()

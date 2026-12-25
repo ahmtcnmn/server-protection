@@ -33,6 +33,14 @@
 			<version>${junit-jupiter.version}</version>
 			<scope>test</scope>
 		</dependency>
+		<!-- ML modeli (Madde 11): isteğe bağlı. Modeli çalıştıran Agent ayrıca ekler; Manager modeli çalıştırmadığı için
+		     almaz (~30 MB yerel kütüphane Manager'a girmesin). -->
+		<dependency>
+			<groupId>com.microsoft.onnxruntime</groupId>
+			<artifactId>onnxruntime</artifactId>
+			<version>1.32.0</version>
+			<optional>true</optional>
+		</dependency>
 	</dependencies>
 
 	<build>

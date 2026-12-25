@@ -60,6 +60,14 @@ def _count_nonoverlap(data: bytes, sub: bytes) -> int:
     return data.count(sub)  # bytes.count çakışmasız sayar; Java tarafı aynı yöntemi uygular
 
 
+def request(url: str, body: str) -> str:
+    """Modelin girdisi: gövde varsa sorgu kısmına eklenir (POST parametreleri de görülsün). Java: HttpFeatures.request."""
+    url = url or ""
+    if not body or body == "-":
+        return url
+    return url + ("&" if "?" in url else "?") + body
+
+
 def features(method: str, url: str) -> list:
     raw = (url or "").encode("utf-8")
     q = raw.find(b"?")

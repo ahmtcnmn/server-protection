@@ -16,3 +16,7 @@ dist/
 agent/data/
 # Değerlendirme verisi ve sonuçları (eval/download.sh indirir; Madde 16.3)
 eval/data/
+
+# ML sanal ortamı ve eğitim çıktıları (Madde 11)
+ml/.venv/
+ml/data/

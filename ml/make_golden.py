@@ -1,0 +1,75 @@
+"""Python↔Java feature aynılığı için altın dosyayı üretir (Madde 11).
+
+Çıktı: engine/src/test/resources/ml/golden-features.tsv — method, url ve 20 feature (float32). Java'daki
+HttpFeaturesTest aynı satırlar için aynı sayıları üretmek zorunda. Örnekler eval/data/sqli_set.tsv'den (CSIC 2010 ve
+HttpParamsDataset, MIT) sabit tohumla seçilir + köşe durumları. VDS verisi KULLANILMAZ (dosya repoya girer).
+
+Çalıştırma: ml/.venv/bin/python ml/make_golden.py   (önce: eval/run_sqli_eval.sh veriyi indirip seti kurar)
+"""
+import csv
+import random
+import struct
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+from features import FEATURE_VERSION, FEATURES, features  # noqa: E402
+
+SEED = 11
+OUT = ROOT / "engine/src/test/resources/ml/golden-features.tsv"
+
+EDGE = [
+    ("GET", "/"),
+    ("GET", ""),
+    ("GET", "/index.php?"),
+    ("GET", "/a//b///c.css?v=1"),
+    ("GET", "/x?a=%zz&b=%4&c=%"),                  # geçersiz % kodlamaları
+    ("GET", "/x?a=%00%0a%7f%ff"),                  # kontrol ve yüksek baytlar
+    ("GET", "/arama?q=%C3%A7i%C4%9Fd%C3%B6ner"),   # UTF-8 Türkçe
+    ("GET", "/arama?q=çiğdöner"),                  # kodlanmamış UTF-8
+    ("GET", "/x?q=a+b+c&r=1+1"),                   # + → boşluk
+    ("GET", "/x?a=1&&b=&c"),                       # boş parametreler
+    ("POST", "/wp-admin/admin-ajax.php"),
+    ("HEAD", "/robots.txt"),
+    ("PUT", "/api/v1/items/42"),
+    ("get", "/LowerMethod.JSP"),
+    ("GET", "/x?id=1'--+-&b=<script>alert(1)</script>"),
+    ("GET", "/x?q=----#/*/*"),
+    ("GET", "/%2e%2e/%2e%2e/etc/passwd"),
+    ("GET", "/file.tar.gz"),
+    ("GET", "/dir.with.dots/"),
+    ("GET", "/x?a=" + "A" * 300),
+]
+
+
+def f32(x: float) -> float:
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+def main():
+    rows = list(csv.DictReader(open(ROOT / "eval/data/sqli_set.tsv", encoding="utf-8"), delimiter="\t",
+                               quoting=csv.QUOTE_NONE))
+    rng = random.Random(SEED)
+    by_source = {}
+    for r in rows:
+        by_source.setdefault(r["source"], []).append(r["url"])
+    picks = []
+    for source in sorted(by_source):
+        urls = by_source[source]
+        picks += [("GET", u) for u in rng.sample(urls, min(30, len(urls)))]
+    samples = EDGE + picks[: 200 - len(EDGE)]
+
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"# feature_version={FEATURE_VERSION}; ml/make_golden.py ile üretildi, elle düzenlemeyin\n")
+        f.write("method\turl\t" + "\t".join(FEATURES) + "\n")
+        for method, url in samples:
+            vals = [repr(f32(v)) for v in features(method, url)]
+            f.write(method + "\t" + url + "\t" + "\t".join(vals) + "\n")
+    print(f"{len(samples)} satır → {OUT.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -29,13 +29,14 @@ public class DecisionController {
 
     private final DecisionService decisionService;
 
-    /** status: active | inactive | (boş = hepsi); value: IP içinde arama */
+    /** status: active | inactive | (boş = hepsi); value: IP içinde arama; simulated: true | false | (boş = hepsi) */
     @GetMapping
     public Page<DtoDecisionResponse> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String value,
+            @RequestParam(required = false) Boolean simulated,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return decisionService.list(status, value, pageable);
+        return decisionService.list(status, value, simulated, pageable);
     }
 
     @PostMapping

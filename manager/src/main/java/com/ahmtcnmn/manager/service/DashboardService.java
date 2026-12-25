@@ -46,7 +46,7 @@ public class DashboardService {
         );
 
         return new DtoDashboardSummary(totalAgents, onlineAgents, eventsToday, criticalEventsToday,
-                decisionRepository.countByRevokedAtIsNull());
+                decisionRepository.countByRevokedAtIsNullAndSimulatedFalse());
     }
 
     public List<DtoTimelinePoint> getEventsTimeline(int hours){

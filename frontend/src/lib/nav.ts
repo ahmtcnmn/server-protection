@@ -7,6 +7,7 @@ export const navItems = [
   { to: '/vulnerabilities', label: 'Vulnerabilities', icon: 'bug_report' },
   { to: '/virtual-patches', label: 'Virtual Patches', icon: 'shield' },
   { to: '/blocks', label: 'Blocks', icon: 'block' },
+  { to: '/simulation', label: 'Simulation', icon: 'science' },
   { to: '/allowlist', label: 'Allowlist', icon: 'verified_user' },
   { to: '/rules', label: 'Rules', icon: 'rule' },
 ];

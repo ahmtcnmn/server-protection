@@ -108,6 +108,25 @@ export interface DecisionResponse {
   revokedAt: string | null;
   revokedBy: string | null;
   status: DecisionStatus;
+  // simulate modundaki kuralın kararı (Madde 8): Agent'a gitmez, ufw değişmez
+  simulated: boolean;
+}
+
+// Simülasyon sekmesi (Madde 8): GET /api/simulation
+export interface SimulationRule {
+  rule: string;
+  mode: string | null; // kuralın şu anki modu; kural setinde yoksa null
+  alerts: number;
+  bans: number;
+  allowlisted: number;
+  ips: number;
+  lastAt: string | null;
+}
+
+export interface SimulationSummary {
+  globalSimulation: boolean;
+  days: number;
+  rules: SimulationRule[];
 }
 
 // builtIn = true → Manager config'inden gelir (security.whitelisted-ips), id'si yoktur ve silinemez

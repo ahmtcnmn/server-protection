@@ -213,7 +213,8 @@ public final class ReplayCommand {
                             Optional<ThresholdCounter.Hit> hit = counter.record(d.rule(), ip, action, at);
                             if (hit.isPresent()) {
                                 r.hits.merge(d.rule(), 1L, Long::sum);
-                                bans.onHit(hit.get(), at).ifPresent(b -> r.bansByRule.merge(b.rule(), 1L, Long::sum));
+                                bans.onHit(hit.get(), at).ifPresent(b -> (b.simulated() ? r.simBansByRule : r.bansByRule)
+                                        .merge(b.rule(), 1L, Long::sum));
                             }
                         }
                         if (labels != null) r.score(labels.get(lineNo), instant, anyBlock);
@@ -284,6 +285,7 @@ public final class ReplayCommand {
         final Map<String, Long> events = new TreeMap<>();
         final Map<String, Long> hits = new TreeMap<>();
         final Map<String, Long> bansByRule = new TreeMap<>();
+        final Map<String, Long> simBansByRule = new TreeMap<>(); // simulate modundaki kurallar (Madde 8)
         final Map<String, List<String>> eventSamples = new TreeMap<>();
         List<BanSimulator.Ban> bans = List.of();
         // etiketli ölçüm: [TP, FP, FN, TN]
@@ -311,8 +313,12 @@ public final class ReplayCommand {
 
         long bannedIps() {
             Set<String> s = new HashSet<>();
-            bans.forEach(b -> s.add(b.ip()));
+            bans.stream().filter(b -> !b.simulated()).forEach(b -> s.add(b.ip()));
             return s.size();
+        }
+
+        long realBans() {
+            return bans.stream().filter(b -> !b.simulated()).count();
         }
 
         void print(PrintStream out, Options o) {
@@ -325,13 +331,14 @@ public final class ReplayCommand {
             if (lines > 0 && parseErrors * 2 > lines) {
                 out.println("UYARI: satırların yarısından fazlası ayrıştırılamadı; --parsers log biçimine uymuyor olabilir");
             }
-            out.println("Kural          olay    eşik    ban");
+            out.println("Kural          olay    eşik    ban  simüle");
             Set<String> names = new java.util.TreeSet<>(events.keySet());
             for (String n : names) {
-                out.printf("  %-24s %7d %6d %6d%n", n, events.get(n), hits.getOrDefault(n, 0L), bansByRule.getOrDefault(n, 0L));
+                out.printf("  %-24s %7d %6d %6d %6d%n", n, events.get(n), hits.getOrDefault(n, 0L),
+                        bansByRule.getOrDefault(n, 0L), simBansByRule.getOrDefault(n, 0L));
             }
-            out.printf("Ban: %d (%d farklı IP) | engellenecek istek: %d | allowlist yüzünden ban yok: %d%n",
-                    bans.size(), bannedIps(), blockedRequests, allowlistedHits);
+            out.printf("Ban: %d (%d farklı IP) | simüle ban: %d | engellenecek istek: %d | allowlist yüzünden ban yok: %d%n",
+                    realBans(), bannedIps(), bans.size() - realBans(), blockedRequests, allowlistedHits);
             if (scored) {
                 double[] a = prf(instantCm), b = prf(blockCm);
                 out.printf("Etiketli: anında P %.3f R %.3f F1 %.3f | eşikli P %.3f R %.3f F1 %.3f%n", a[0], a[1], a[2], b[0], b[1], b[2]);
@@ -360,6 +367,7 @@ public final class ReplayCommand {
                 e.put("events", events.get(n));
                 e.put("thresholdHits", hits.getOrDefault(n, 0L));
                 e.put("bans", bansByRule.getOrDefault(n, 0L));
+                e.put("simulatedBans", simBansByRule.getOrDefault(n, 0L));
                 e.put("samples", eventSamples.getOrDefault(n, List.of()));
                 perRule.put(n, e);
             }
@@ -376,6 +384,7 @@ public final class ReplayCommand {
                 e.put("until", b.until().toString());
                 e.put("events", b.events());
                 e.put("blockedAfter", b.blockedAfter());
+                e.put("simulated", b.simulated());
                 bl.add(e);
             }
             j.field("bans", bl);

@@ -104,7 +104,7 @@ class ScenarioTest {
     // ---- BanSimulator (DecisionService.raiseScenario'nun aynası)
 
     private static ThresholdCounter.Hit hit(String ip) {
-        return new ThresholdCounter.Hit("sqli-strong", ip, 1, T0, T0);
+        return new ThresholdCounter.Hit("sqli-strong", ip, 1, T0, T0, false);
     }
 
     @Test
@@ -134,6 +134,32 @@ class ScenarioTest {
         assertFalse(s.onHit(hit("::1"), t(0)).isPresent());
         assertEquals(2, s.allowlistedHits());
         assertTrue(s.bans().isEmpty());
+    }
+
+    // ---- simulate modu (Madde 8)
+
+    private static final ActionSpec SIM_TWO = new ActionSpec(ActionSpec.Mode.SIMULATE, 2, Duration.ofSeconds(60));
+
+    @Test
+    void simulateRulesAreCountedAndMarked() {
+        ThresholdCounter c = new ThresholdCounter();
+        assertFalse(c.record("new-rule", "1.2.3.4", SIM_TWO, t(0)).isPresent());
+        Optional<ThresholdCounter.Hit> hit = c.record("new-rule", "1.2.3.4", SIM_TWO, t(5));
+        assertTrue(hit.isPresent());
+        assertTrue(hit.get().simulated());
+        assertFalse(new ThresholdCounter().record("r", "1.2.3.4", ONE, t(0)).get().simulated());
+    }
+
+    @Test
+    void simulatedBanNeitherBlocksRequestsNorPreventsRealBan() {
+        BanSimulator s = new BanSimulator(Duration.ofMinutes(5), ip -> false);
+        ThresholdCounter.Hit sim = new ThresholdCounter.Hit("new-rule", "1.2.3.4", 2, T0, T0, true);
+        assertTrue(s.onHit(sim, t(0)).get().simulated());
+        assertFalse(s.blocks("1.2.3.4", t(10)), "simüle ban isteği engellemez");
+        assertFalse(s.onHit(sim, t(20)).isPresent(), "simüle ban süresince tekrar açılmaz");
+        assertTrue(s.onHit(hit("1.2.3.4"), t(30)).isPresent(), "gerçek kural yine banlar");
+        assertTrue(s.blocks("1.2.3.4", t(40)));
+        assertEquals(2, s.bans().size());
     }
 
     // ---- IpList

@@ -15,7 +15,8 @@ import com.ahmtcnmn.engine.spec.ActionSpec;
  * {@code action.window} penceresinde sayar; sayı {@code action.threshold}'a ulaşınca {@link Hit} döner.
  *
  * Manager canlıda (EventService) ve Agent'ın Replay modu aynı sınıfı kullanır: canlı ile Replay aynı kararı verir.
- * Pencere iki ucu dahil [zaman − window, zaman]; eşik 1 ise sayılmadan tetiklenir. monitor kurallar, tanınmayan
+ * Pencere iki ucu dahil [zaman − window, zaman]; eşik 1 ise sayılmadan tetiklenir. block ve simulate kurallar sayılır
+ * (simulate'in Hit'i simulated=true taşır, karar simüle verilir; Madde 8). monitor kurallar, tanınmayan
  * kurallar (action yok) ve IP'siz olaylar sayılmaz (IP_BLOCKED olayının kuralı yoktur, eşiğe girmez).
  *
  * Saf Java: zamanı çağıran verir, engine Instant.now() çağırmaz. Bellek sınırlı: en fazla {@code maxKeys} (kural, IP)
@@ -25,8 +26,11 @@ import com.ahmtcnmn.engine.spec.ActionSpec;
  */
 public final class ThresholdCounter {
 
-    /** Eşiğe ulaşıldı: windowStart = pencere başı, firstAt = penceredeki ilk olay, count = penceredeki olay sayısı. */
-    public record Hit(String rule, String ip, long count, Instant windowStart, Instant firstAt) {}
+    /**
+     * Eşiğe ulaşıldı: windowStart = pencere başı, firstAt = penceredeki ilk olay, count = penceredeki olay sayısı;
+     * simulated = kural simulate modunda (karar simüle verilmeli).
+     */
+    public record Hit(String rule, String ip, long count, Instant windowStart, Instant firstAt, boolean simulated) {}
 
     public static final int DEFAULT_MAX_KEYS = 50_000;
     // Pencere başına tutulan en fazla zaman damgası: eşik en fazla 1000, fazlası yalnız alert'teki sayıyı etkiler
@@ -60,12 +64,13 @@ public final class ThresholdCounter {
         if (rule == null || ip == null || ip.isBlank() || "unknown".equals(ip) || at == null) {
             return Optional.empty();
         }
-        if (action == null || action.mode() != ActionSpec.Mode.BLOCK) {
+        if (action == null || action.mode() == ActionSpec.Mode.MONITOR) {
             return Optional.empty();
         }
+        boolean simulated = action.mode() == ActionSpec.Mode.SIMULATE;
         Instant since = at.minus(action.window());
         if (action.threshold() == 1) {
-            return Optional.of(new Hit(rule, ip, 1, since, at));
+            return Optional.of(new Hit(rule, ip, 1, since, at, simulated));
         }
         if (++recorded % PURGE_EVERY == 0) {
             purgeOlderThan(at.minus(MAX_WINDOW));
@@ -87,7 +92,7 @@ public final class ThresholdCounter {
         while (!stamps.isEmpty() && stamps.peekFirst().isBefore(since)) {
             stamps.removeFirst();
         }
-        return count >= action.threshold() ? Optional.of(new Hit(rule, ip, count, since, first)) : Optional.empty();
+        return count >= action.threshold() ? Optional.of(new Hit(rule, ip, count, since, first, simulated)) : Optional.empty();
     }
 
     /** Son olayı verilen zamandan eski olan anahtarları siler. */

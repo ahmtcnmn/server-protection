@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -40,6 +41,11 @@ public class EventService {
 
     // Kural eşiği sayacı (bellekte; Manager yeniden başlayınca sayımlar sıfırlanır, alert ve kararlar DB'de kalır)
     private final ThresholdCounter thresholdCounter = new ThresholdCounter();
+
+    // Global gözlem modu (Madde 8): açıksa block kurallar da simüle karar üretir, Agent'a hiçbir karar gitmez.
+    // Panelden elle verilen banlar bundan etkilenmez.
+    @Value("${security.simulation-global:false}")
+    private boolean simulationGlobal;
 
     public List<DtoEventTypeCount> getEventTypeBreakdown(Long agentId) {
         List<EventTypeCount> rawCounts = eventsRepository.countByEventType(agentId);
@@ -128,6 +134,6 @@ public class EventService {
         thresholdCounter.record(savedEvent.getRule(), savedEvent.getSourceIp(), action, savedEvent.getTimestamp())
                 // Whitelist, mükerrer ban ve süre kontrolü DecisionService'te
                 .ifPresent(hit -> decisionService.raiseScenario("rule:" + hit.rule(), savedEvent.getAgent(), hit.ip(),
-                        hit.rule(), hit.windowStart(), hit.count()));
+                        hit.rule(), hit.windowStart(), hit.count(), hit.simulated() || simulationGlobal));
     }
 }

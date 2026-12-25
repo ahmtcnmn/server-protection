@@ -378,7 +378,7 @@ public final class RuleLoader {
     private static ActionSpec action(String file, Fields a) {
         String modeSource = a.requiredString("mode");
         Mode mode = Arrays.stream(Mode.values()).filter(m -> m.yamlName().equals(modeSource)).findFirst()
-                .orElseThrow(() -> new RuleValidationException(file + ": action.mode block ya da monitor olmalı: " + modeSource));
+                .orElseThrow(() -> new RuleValidationException(file + ": action.mode block, monitor ya da simulate olmalı: " + modeSource));
 
         int threshold = a.integer("threshold", null);
         if (threshold < 1 || threshold > MAX_THRESHOLD) {

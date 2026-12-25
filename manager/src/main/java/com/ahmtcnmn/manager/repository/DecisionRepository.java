@@ -31,4 +31,7 @@ public interface DecisionRepository extends JpaRepository<Decision, Long>, JpaSp
     List<Decision> findByRevokedAtIsNull();
 
     long countByRevokedAtIsNull();
+
+    // Panelde "aktif ban": simüle kararlar sayılmaz (Madde 8)
+    long countByRevokedAtIsNullAndSimulatedFalse();
 }

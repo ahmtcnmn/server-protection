@@ -4,6 +4,7 @@ import type { DecisionResponse, Page } from '../types';
 export interface ListDecisionsParams {
   status?: 'active' | 'inactive';
   value?: string;
+  simulated?: boolean; // boş = hepsi
   page?: number;
   size?: number;
 }

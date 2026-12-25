@@ -6,6 +6,7 @@ import { AgentsListPage } from './pages/AgentsListPage';
 import { AgentDetailPage } from './pages/AgentDetailPage';
 import { EventsListPage } from './pages/EventsListPage';
 import { DecisionsPage } from './pages/DecisionsPage';
+import { SimulationPage } from './pages/SimulationPage';
 import { AllowlistPage } from './pages/AllowlistPage';
 import { VulnerabilitiesPage } from './pages/VulnerabilitiesPage';
 import { VirtualPatchesPage } from './pages/VirtualPatchesPage';
@@ -28,6 +29,7 @@ function App() {
           <Route path="/software" element={<SoftwarePage />} />
           <Route path="/rules" element={<RulesPage />} />
           <Route path="/blocks" element={<DecisionsPage />} />
+          <Route path="/simulation" element={<SimulationPage />} />
           <Route path="/allowlist" element={<AllowlistPage />} />
         </Route>
       </Route>

@@ -151,6 +151,10 @@ class RuleLoaderTest {
         RuleSet rules = RuleLoader.fromFiles(Map.of("parsers/nginx-access.yaml", TestRules.NGINX,
                 "detectors/d.yaml", detectorWithAction("action: { mode: monitor, threshold: 5, window: 2h }\n")));
         assertEquals(new ActionSpec(Mode.MONITOR, 5, Duration.ofHours(2)), rules.detectors().get(0).spec().action());
+
+        rules = RuleLoader.fromFiles(Map.of("parsers/nginx-access.yaml", TestRules.NGINX,
+                "detectors/d.yaml", detectorWithAction("action: { mode: simulate, threshold: 2, window: 60s }\n")));
+        assertEquals(new ActionSpec(Mode.SIMULATE, 2, Duration.ofSeconds(60)), rules.detectors().get(0).spec().action());
     }
 
     @Test
@@ -162,7 +166,7 @@ class RuleLoaderTest {
     @Test
     void invalidActionIsRejected() {
         assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
-                detectorWithAction("action: { mode: ban, threshold: 1, window: 60s }\n"))).contains("block ya da monitor"));
+                detectorWithAction("action: { mode: ban, threshold: 1, window: 60s }\n"))).contains("block, monitor ya da simulate"));
         assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
                 detectorWithAction("action: { mode: block, threshold: 0, window: 60s }\n"))).contains("action.threshold"));
         assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",

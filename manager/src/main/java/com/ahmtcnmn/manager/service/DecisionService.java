@@ -77,7 +77,18 @@ public class DecisionService {
      */
     @Transactional
     public Optional<Decision> raiseScenario(String scenario, Agent agent, String ip, String rule, Instant since, long count) {
-        if (findActiveGlobal(ip).isPresent()) {
+        return raiseScenario(scenario, agent, ip, rule, since, count, false);
+    }
+
+    /**
+     * simulated=true (kural simulate modunda ya da security.simulation-global açık, Madde 8): alert ve karar
+     * simüle işaretlenir; karar Agent'a gitmez, ufw değişmez. Simüle karar süresince aynı IP için yeni simüle karar
+     * açılmaz; gerçek banı da engellemez (findActiveGlobal simüle kararları saymaz).
+     */
+    @Transactional
+    public Optional<Decision> raiseScenario(String scenario, Agent agent, String ip, String rule, Instant since, long count,
+                                            boolean simulated) {
+        if ((simulated ? findActiveSimulated(ip) : findActiveGlobal(ip)).isPresent()) {
             return Optional.empty();
         }
         Alert alert = new Alert();
@@ -88,30 +99,39 @@ public class DecisionService {
         alert.setStartedAt(first != null ? first : since);
         alert.setStoppedAt(Instant.now());
         alert.setEventsCount((int) count);
-        alert.setSimulated(false);
+        alert.setSimulated(simulated);
         alertRepository.save(alert);
         eventsRepository.linkToAlert(alert, ip, rule, since);
         return banFromScenario(alert);
     }
 
-    /** Alert için ban kararı. Aynı IP zaten banlıysa süre uzatılır. */
+    /** Alert için ban kararı. Aynı IP zaten banlıysa süre uzatılır. Simüle alert simüle karar alır. */
     private Optional<Decision> banFromScenario(Alert alert) {
         String value = alert.getSourceIp();
+        boolean simulated = alert.isSimulated();
         if (allowlistCache.overlaps(value)) {
-            ColorLogger.warn("IP " + value + " allowlist'te, ban kararı oluşturulmadı");
+            ColorLogger.warn("IP " + value + " allowlist'te, " + (simulated ? "simüle " : "") + "ban kararı oluşturulmadı");
             return Optional.empty();
         }
         Instant expiresAt = Instant.now().plus(banDuration);
-        Optional<Decision> existing = findActiveGlobal(value);
-        if (existing.isPresent()) {
-            return Optional.of(extend(existing.get(), expiresAt));
+        if (!simulated) {
+            Optional<Decision> existing = findActiveGlobal(value);
+            if (existing.isPresent()) {
+                return Optional.of(extend(existing.get(), expiresAt));
+            }
         }
         Decision d = newDecision(value, DecisionScope.GLOBAL, null, DecisionOrigin.SCENARIO, expiresAt);
         d.setScenario(alert.getScenario());
         d.setAlert(alert);
+        d.setSimulated(simulated);
         save(d, DecisionChangeAction.NEW);
-        ColorLogger.warn("Ban kararı #" + d.getId() + ": " + value + " (" + alert.getScenario() + ", "
-                + alert.getEventsCount() + " olay, " + formatDuration(banDuration) + ")");
+        String text = "#" + d.getId() + ": " + value + " (" + alert.getScenario() + ", "
+                + alert.getEventsCount() + " olay, " + formatDuration(banDuration) + ")";
+        if (simulated) {
+            ColorLogger.info("Simüle ban " + text + " — Agent'a gönderilmedi");
+        } else {
+            ColorLogger.warn("Ban kararı " + text);
+        }
         return Optional.of(d);
     }
 
@@ -224,7 +244,16 @@ public class DecisionService {
 
     @Transactional(readOnly = true)
     public Page<DtoDecisionResponse> list(String status, String value, Pageable pageable) {
+        return list(status, value, null, pageable);
+    }
+
+    /** simulated: null = hepsi, false = yalnız gerçek, true = yalnız simüle (Madde 8). */
+    @Transactional(readOnly = true)
+    public Page<DtoDecisionResponse> list(String status, String value, Boolean simulated, Pageable pageable) {
         Specification<Decision> spec = (root, q, cb) -> cb.conjunction();
+        if (simulated != null) {
+            spec = spec.and((root, q, cb) -> cb.equal(root.get("simulated"), simulated));
+        }
         if ("active".equalsIgnoreCase(status)) {
             spec = spec.and((root, q, cb) -> cb.isNull(root.get("revokedAt")));
         } else if ("inactive".equalsIgnoreCase(status)) {
@@ -239,10 +268,18 @@ public class DecisionService {
 
     @Transactional(readOnly = true)
     public long countActive() {
-        return decisionRepository.countByRevokedAtIsNull();
+        return decisionRepository.countByRevokedAtIsNullAndSimulatedFalse();
     }
 
     // ---------------------------------------------------------------- yardımcılar
+
+    /** IP için süresi dolmamış simüle karar (simüle kararlar kendi aralarında tekrar açılmasın). */
+    @Transactional(readOnly = true)
+    public Optional<Decision> findActiveSimulated(String value) {
+        return decisionRepository.findByValueAndRevokedAtIsNull(value).stream()
+                .filter(d -> d.getScope() == DecisionScope.GLOBAL && d.isSimulated())
+                .findFirst();
+    }
 
     @Transactional(readOnly = true)
     public Optional<Decision> findActiveGlobal(String value) {
@@ -282,6 +319,8 @@ public class DecisionService {
 
     private void save(Decision d, DecisionChangeAction action) {
         decisionRepository.save(d);
+        // Simüle karar decision stream'e hiç girmez: değişiklik kaydı yok, bekleyen Agent'lar uyandırılmaz (Madde 8)
+        if (d.isSimulated()) return;
         DecisionChange change = decisionChangeRepository.save(new DecisionChange(d, action));
         eventPublisher.publishEvent(new DecisionChangedEvent(change.getId()));
     }

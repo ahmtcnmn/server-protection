@@ -56,7 +56,8 @@ export function DecisionsPage() {
   }, [tab, search]);
 
   const { data: pageData, loading, error, refresh } = usePolling(
-    () => listDecisions({ status: tab, value: search.trim() || undefined, page, size: 20 }),
+    // Blocks yalnız gerçek (ufw'de uygulanan) kararları gösterir; simüle kararlar Simulation sekmesinde
+    () => listDecisions({ status: tab, value: search.trim() || undefined, simulated: false, page, size: 20 }),
     [tab, search, page],
     5000,
   );

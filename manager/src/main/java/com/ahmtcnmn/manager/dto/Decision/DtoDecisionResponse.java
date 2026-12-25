@@ -23,7 +23,8 @@ public record DtoDecisionResponse(
     Instant expiresAt,
     Instant revokedAt,
     String revokedBy,
-    String status
+    String status,
+    boolean simulated
 ) {
     public static DtoDecisionResponse from(Decision d) {
         String status = d.isActive() ? "ACTIVE"
@@ -46,7 +47,8 @@ public record DtoDecisionResponse(
             d.getExpiresAt(),
             d.getRevokedAt(),
             d.getRevokedBy(),
-            status
+            status,
+            d.isSimulated()
         );
     }
 }

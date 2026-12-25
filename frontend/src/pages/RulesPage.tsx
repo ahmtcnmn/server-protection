@@ -16,7 +16,8 @@ function formatWindow(w: string | number | undefined) {
 function actionText(d: RuleDetector) {
   if (!d.action) return '—';
   const mode = d.action.mode.toLowerCase();
-  return mode === 'monitor' ? 'monitor' : `block · ${d.action.threshold} in ${formatWindow(d.action.window)}`;
+  if (mode === 'monitor') return 'monitor';
+  return `${mode === 'simulate' ? 'simulate' : 'block'} · ${d.action.threshold} in ${formatWindow(d.action.window)}`;
 }
 
 function DetectorRow({ d }: { d: RuleDetector }) {

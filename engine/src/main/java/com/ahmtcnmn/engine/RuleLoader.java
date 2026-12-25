@@ -14,6 +14,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -43,6 +44,7 @@ import com.ahmtcnmn.engine.spec.AppliesToSpec.VersionConstraint;
 import com.ahmtcnmn.engine.spec.BucketSpec;
 import com.ahmtcnmn.engine.spec.ConditionSpec;
 import com.ahmtcnmn.engine.spec.DetectorSpec;
+import com.ahmtcnmn.engine.spec.ModelSpec;
 import com.ahmtcnmn.engine.spec.MetaSpec;
 import com.ahmtcnmn.engine.spec.MetaSpec.CreatedBy;
 import com.ahmtcnmn.engine.spec.ParserSpec;
@@ -59,12 +61,18 @@ public final class RuleLoader {
     public static final String PARSERS_DIR = "parsers/";
     public static final String DETECTORS_DIR = "detectors/";
     public static final String VIRTUAL_PATCHES_DIR = "virtual-patches/";
+    /** ML modelleri (Madde 11): &lt;ad&gt;.onnx (haritada base64) + &lt;ad&gt;.json (meta). */
+    public static final String MODELS_DIR = "models/";
     /** Kural dosyası içeren klasörler; Agent diske yazarken de yalnız bunlara dokunur. */
-    public static final List<String> RULE_DIRS = List.of(PARSERS_DIR, DETECTORS_DIR, VIRTUAL_PATCHES_DIR);
+    public static final List<String> RULE_DIRS = List.of(PARSERS_DIR, DETECTORS_DIR, VIRTUAL_PATCHES_DIR, MODELS_DIR);
     public static final int DEFAULT_MAX_LENGTH = 4096;
 
     // Agent'ın diske yazacağı yollar: klasör dışına çıkamaz (../, mutlak yol, alt klasör yok)
-    private static final Pattern SAFE_PATH = Pattern.compile("^(parsers|detectors|virtual-patches)/[A-Za-z0-9][A-Za-z0-9._-]{0,100}\\.ya?ml$");
+    private static final Pattern SAFE_PATH = Pattern.compile(
+            "^((parsers|detectors|virtual-patches)/[A-Za-z0-9][A-Za-z0-9._-]{0,100}\\.ya?ml|models/[a-z0-9][a-z0-9-]{0,63}\\.(onnx|json))$");
+    private static final Pattern MODEL_FILE = Pattern.compile("^models/([a-z0-9][a-z0-9-]{0,63})\\.(onnx|json)$");
+    private static final int MAX_MODEL_BYTES = 4 * 1024 * 1024;
+    private static final Set<String> MODEL_KEYS = Set.of("name", "threshold");
     private static final Pattern NAME = Pattern.compile("^[a-z0-9][a-z0-9-]{0,63}$");
     private static final Pattern EVENT_TYPE = Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
     // Java named group kuralı: harfle başlar, yalnız harf ve rakam
@@ -73,7 +81,7 @@ public final class RuleLoader {
     private static final Set<String> PARSER_KEYS = Set.of("name", "description", "regex", "extract", "timeFormat");
     private static final Set<String> DETECTOR_KEYS = Set.of("name", "description", "eventType", "severity",
             "parsers", "field", "transforms", "maxLength", "patterns", "exclude", "conditions", "action", "meta", "appliesTo",
-            "bucket");
+            "bucket", "model");
     private static final Set<String> CONDITION_KEYS = Set.of("field", "transforms", "patterns", "exclude");
     private static final Set<String> BUCKET_KEYS = Set.of("capacity", "leakspeed", "distinct", "blackhole");
     private static final int MAX_CAPACITY = 10_000;
@@ -118,14 +126,30 @@ public final class RuleLoader {
             Path dir = rulesDir.resolve(sub);
             if (!Files.isDirectory(dir)) continue;
             try (Stream<Path> paths = Files.list(dir)) {
-                for (Path p : paths.filter(RuleLoader::isYaml).sorted().toList()) {
-                    files.put(sub + p.getFileName(), Files.readString(p, StandardCharsets.UTF_8));
+                for (Path p : paths.sorted().toList()) {
+                    String rel = sub + p.getFileName();
+                    if (sub.equals(MODELS_DIR) ? MODEL_FILE.matcher(rel).matches() : isYaml(p)) {
+                        files.put(rel, toMapContent(rel, Files.readAllBytes(p)));
+                    }
                 }
             } catch (IOException e) {
                 throw new UncheckedIOException("Kural klasörü okunamadı: " + dir, e);
             }
         }
         return files;
+    }
+
+    /**
+     * Diskteki dosya baytları → kural haritasındaki içerik: .onnx base64 metin (harita ve sürüm özeti metin tabanlı),
+     * diğerleri UTF-8. Agent diske yazarken toDiskBytes ile geri çevirir.
+     */
+    public static String toMapContent(String path, byte[] bytes) {
+        return path.endsWith(".onnx") ? Base64.getEncoder().encodeToString(bytes) : new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    /** Kural haritasındaki içerik → diske yazılacak baytlar (toMapContent'in tersi). */
+    public static byte[] toDiskBytes(String path, String content) {
+        return path.endsWith(".onnx") ? Base64.getDecoder().decode(content) : content.getBytes(StandardCharsets.UTF_8);
     }
 
     /** Kural dosyası yolu güvenli mi: yalnız bir kural klasörünün (RULE_DIRS) altında, düz bir .yaml/.yml dosya adı. */
@@ -141,14 +165,19 @@ public final class RuleLoader {
         Map<String, String> sorted = new TreeMap<>();
         files.forEach((path, content) -> {
             String p = path.replace('\\', '/');
-            if (RULE_DIRS.stream().anyMatch(p::startsWith) && isYaml(Path.of(p))) {
+            boolean model = MODEL_FILE.matcher(p).matches();
+            if (model || (RULE_DIRS.stream().anyMatch(p::startsWith) && !p.startsWith(MODELS_DIR) && isYaml(Path.of(p)))) {
                 sorted.put(p, content);
             }
         });
+        Map<String, byte[]> models = loadModels(sorted);
 
         Map<String, CompiledParser> parsers = new LinkedHashMap<>();
         List<Map.Entry<String, String>> detectorFiles = new ArrayList<>();
         for (Map.Entry<String, String> e : sorted.entrySet()) {
+            if (e.getKey().startsWith(MODELS_DIR)) {
+                continue;
+            }
             if (e.getKey().startsWith(PARSERS_DIR)) {
                 CompiledParser parser = compileParser(e.getKey(), e.getValue());
                 if (parsers.putIfAbsent(parser.name(), parser) != null) {
@@ -162,13 +191,13 @@ public final class RuleLoader {
         List<CompiledDetector> detectors = new ArrayList<>();
         Set<String> detectorNames = new LinkedHashSet<>();
         for (Map.Entry<String, String> e : detectorFiles) {
-            CompiledDetector detector = compileDetector(e.getKey(), e.getValue(), parsers);
+            CompiledDetector detector = compileDetector(e.getKey(), e.getValue(), parsers, models.keySet());
             if (!detectorNames.add(detector.name())) {
                 throw new RuleValidationException(e.getKey() + ": '" + detector.name() + "' adında başka bir detector ya da sanal yama var");
             }
             detectors.add(detector);
         }
-        return new RuleSet(parsers, detectors, version(sorted));
+        return new RuleSet(parsers, detectors, version(sorted), models);
     }
 
     // ---------------------------------------------------------------- parser
@@ -215,7 +244,60 @@ public final class RuleLoader {
 
     // ---------------------------------------------------------------- detector
 
-    private static CompiledDetector compileDetector(String file, String content, Map<String, CompiledParser> parsers) {
+    /**
+     * models/&lt;ad&gt;.onnx + &lt;ad&gt;.json çiftlerini doğrular (Manager modeli ÇALIŞTIRMADAN): base64 çözülür, boyut
+     * en fazla 4 MB, meta'daki sha256 dosyayla aynı, featureVersion engine'inkiyle (HttpFeatures.VERSION) aynı.
+     */
+    private static Map<String, byte[]> loadModels(Map<String, String> files) {
+        Map<String, byte[]> models = new TreeMap<>();
+        for (Map.Entry<String, String> e : files.entrySet()) {
+            Matcher m = MODEL_FILE.matcher(e.getKey());
+            if (!m.matches()) continue;
+            String name = m.group(1);
+            String metaPath = MODELS_DIR + name + ".json";
+            if (m.group(2).equals("json")) {
+                if (!files.containsKey(MODELS_DIR + name + ".onnx")) {
+                    throw new RuleValidationException(e.getKey() + ": modelin kendisi yok (" + name + ".onnx)");
+                }
+                continue;
+            }
+            byte[] bytes;
+            try {
+                bytes = Base64.getDecoder().decode(e.getValue());
+            } catch (IllegalArgumentException ex) {
+                throw new RuleValidationException(e.getKey() + ": model içeriği base64 değil");
+            }
+            if (bytes.length == 0 || bytes.length > MAX_MODEL_BYTES) {
+                throw new RuleValidationException(e.getKey() + ": model boyutu 1 bayt ile 4 MB arasında olmalı: " + bytes.length);
+            }
+            String metaContent = files.get(metaPath);
+            if (metaContent == null) {
+                throw new RuleValidationException(e.getKey() + ": meta dosyası yok (" + metaPath + ")");
+            }
+            Map<?, ?> meta = loadYaml(metaPath, metaContent);
+            if (!(meta.get("featureVersion") instanceof Integer fv) || fv != com.ahmtcnmn.engine.ml.HttpFeatures.VERSION) {
+                throw new RuleValidationException(metaPath + ": featureVersion " + meta.get("featureVersion")
+                        + " bu engine'in feature sürümüyle (" + com.ahmtcnmn.engine.ml.HttpFeatures.VERSION + ") aynı değil; model yeniden eğitilmeli");
+            }
+            String sha = sha256Hex(bytes);
+            if (!sha.equals(meta.get("sha256"))) {
+                throw new RuleValidationException(metaPath + ": sha256 model dosyasıyla uyuşmuyor (dosya " + sha.substring(0, 12) + "…)");
+            }
+            models.put(name, bytes);
+        }
+        return models;
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static CompiledDetector compileDetector(String file, String content, Map<String, CompiledParser> parsers,
+                                                    Set<String> modelNames) {
         Fields f = new Fields(file, loadYaml(file, content), DETECTOR_KEYS);
         String name = f.name();
 
@@ -246,8 +328,32 @@ public final class RuleLoader {
 
         // Kısa biçim (field + transforms + patterns) ya da conditions: ikisi birden olmaz
         boolean shortForm = f.has("field") || f.has("transforms") || f.has("patterns") || f.has("exclude");
+        ModelSpec model = null;
+        if (f.has("model")) {
+            if (shortForm || f.has("conditions")) {
+                throw new RuleValidationException(file + ": model kuralında field/patterns/conditions yazılmaz (skor desenin yerine geçer)");
+            }
+            Fields m = f.nested("model", MODEL_KEYS);
+            String modelName = m.requiredString("name");
+            if (!modelNames.contains(modelName)) {
+                throw new RuleValidationException(file + ": model.name '" + modelName + "' için " + MODELS_DIR + modelName
+                        + ".onnx yok (var olanlar: " + modelNames + ")");
+            }
+            double threshold = m.decimal("threshold");
+            if (threshold < -1 || threshold > 1) {
+                throw new RuleValidationException(file + ": model.threshold -1 ile 1 arasında olmalı: " + threshold);
+            }
+            for (String p : parserNames) {
+                if (!parsers.get(p).fieldNames().containsAll(Set.of("method", "url"))) {
+                    throw new RuleValidationException(file + ": model kuralı için '" + p + "' parser'ı method ve url alanlarını üretmeli");
+                }
+            }
+            model = new ModelSpec(modelName, threshold);
+        }
         List<Fields> conditionFields;
-        if (f.has("conditions")) {
+        if (model != null) {
+            conditionFields = List.of();
+        } else if (f.has("conditions")) {
             if (shortForm) {
                 throw new RuleValidationException(file + ": conditions varken field/transforms/patterns/exclude yazılmaz; "
                         + "hepsini conditions içine taşıyın");
@@ -333,7 +439,7 @@ public final class RuleLoader {
 
         DetectorSpec spec = new DetectorSpec(name, f.optionalString("description"), eventType, severity,
                 List.copyOf(parserNames), List.copyOf(conditionSpecs), maxLength, action, meta, virtualPatch, List.copyOf(appliesTo),
-                bucket);
+                bucket, model);
         return new CompiledDetector(spec, List.copyOf(conditions));
     }
 
@@ -563,6 +669,13 @@ public final class RuleLoader {
                 throw new RuleValidationException(file + ": '" + key + "' metin olmalı");
             }
             return s.isBlank() ? null : s;
+        }
+
+        double decimal(String key) {
+            Object v = map.get(key);
+            if (v == null) throw new RuleValidationException(file + ": '" + key + "' zorunlu");
+            if (!(v instanceof Number n)) throw new RuleValidationException(file + ": '" + key + "' sayı olmalı");
+            return n.doubleValue();
         }
 
         int integer(String key, Integer defaultValue) {

@@ -53,7 +53,7 @@ public class RulesController {
                         .map(CompiledDetector::spec)
                         .map(d -> new DtoRulesStatus.Detector(d.name(), d.description(), d.eventType(), d.severity(),
                                 d.parsers(), d.conditions(), d.maxLength(), d.action(), d.meta(), d.virtualPatch(), d.appliesTo(),
-                                fileOf.get("d:" + d.name())))
+                                fileOf.get("d:" + d.name()), d.bucket(), d.model()))
                         .toList(),
                 total,
                 inSync);
@@ -73,6 +73,7 @@ public class RulesController {
     private static Map<String, String> fileNames(RuleService.Loaded loaded) {
         Map<String, String> result = new java.util.HashMap<>();
         loaded.files().forEach((path, content) -> {
+            if (path.startsWith("models/")) return; // ikili model (base64), kural değil
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^name:\\s*['\"]?([a-z0-9-]+)").matcher(content);
             if (m.find()) {
                 result.put((path.startsWith("parsers/") ? "p:" : "d:") + m.group(1), path);

@@ -28,6 +28,7 @@ import com.ahmtcnmn.engine.Detection;
 import com.ahmtcnmn.engine.ParsedLine;
 import com.ahmtcnmn.engine.RuleLoader;
 import com.ahmtcnmn.engine.RuleSet;
+import com.ahmtcnmn.engine.ml.ModelStage;
 import com.ahmtcnmn.engine.scenario.BanSimulator;
 import com.ahmtcnmn.engine.scenario.BucketStage;
 import com.ahmtcnmn.engine.scenario.IpList;
@@ -156,6 +157,7 @@ public final class ReplayCommand {
         private final RuleSet rules;
         private final ThresholdCounter counter = new ThresholdCounter();
         private final BucketStage bucketStage = new BucketStage();
+        private final ModelStage modelStage = new ModelStage();
         private final BanSimulator bans;
         private final Report r = new Report();
         private final Map<Long, Boolean> labels;
@@ -202,6 +204,7 @@ public final class ReplayCommand {
                         for (CompiledDetector d : detectors) {
                             if (d.appliesTo(p.parser())) d.detect(p).ifPresent(found::add);
                         }
+                        found.addAll(modelStage.apply(rules, p)); // ML kuralları (Madde 11)
                         // bucket'lı kurallar (Madde 5a): canlıdaki gibi yalnız kova taşınca olay; banlı IP'nin isteği
                         // canlıda sunucuya ulaşmadığı için kovaya da dökülmez
                         if (!blocked) found = bucketStage.apply(rules, p, found, at);
@@ -227,6 +230,7 @@ public final class ReplayCommand {
                     }
                 }
             }
+            if (modelStage.lastError() != null) r.parseErrorSamples.add("MODEL: " + modelStage.lastError());
             r.bans = bans.bans();
             r.allowlistedHits = bans.allowlistedHits();
             if (labels != null) r.unlabeled = Math.max(0, r.lines - r.parseErrors - labels.size());

@@ -3,7 +3,8 @@
 Kullanım:
   ml/.venv/bin/python ml/train.py csic      # tez ölçümü modeli: CSIC normalTrafficTraining (ml/download.sh)
 
-Çıktı ml/data/models/<ad>.onnx ve <ad>.json (meta). Skor = ONNX 'scores' = sklearn decision_function:
+Çıktı ml/data/models/<ad>.onnx ve <ad>.json (meta; sha256 ve featureVersion'ı Manager kural setini yüklerken
+doğrular). Canlıya almak için ikisi rules/models/ altına kopyalanır. Skor = ONNX 'scores' = sklearn decision_function:
 NEGATİF = anormal (eşik altı). Eşik önerileri EĞİTİM verisinin skor yüzdeliklerinden hesaplanır (test verisi
 eşik seçiminde kullanılmaz); ölçüm Replay/eval ile yapılır. Hızlı kontrol için CSIC test dosyalarında AUC yazdırılır.
 """
@@ -46,8 +47,10 @@ def export(model, X, name, meta):
     on = np.asarray(sess.run(None, {sess.get_inputs()[0].name: X[:2000]})[1]).ravel()
     diff = float(np.max(np.abs(on - model.decision_function(X[:2000]))))
     assert diff < 1e-5, f"ONNX skorları sklearn'den farklı: {diff}"
+    import hashlib
     meta.update(onnxFile=path.name, onnxInput=sess.get_inputs()[0].name, onnxScoreOutput="scores",
-                onnxSizeBytes=path.stat().st_size, onnxVsSklearnMaxDiff=diff)
+                onnxSizeBytes=path.stat().st_size, onnxVsSklearnMaxDiff=diff,
+                sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     (out / f"{name}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"→ {path.relative_to(ROOT)} ({path.stat().st_size // 1024} KB), meta {name}.json, ONNX≈sklearn fark {diff:.1e}")
 

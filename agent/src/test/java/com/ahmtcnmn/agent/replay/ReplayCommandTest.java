@@ -102,6 +102,43 @@ class ReplayCommandTest {
     }
 
     @Test
+    void modelRuleFeedsBucketAndSimulates() throws Exception {
+        // Madde 11: model kuralı (eşik 1 → her istek "anormal") + kova (3. anomalide taşar) + simulate
+        Path rules = tmp.resolve("rules");
+        Files.createDirectories(rules.resolve("parsers"));
+        Files.createDirectories(rules.resolve("detectors"));
+        Files.createDirectories(rules.resolve("models"));
+        try (var s = Files.list(RULES.resolve("parsers"))) {
+            for (Path p : s.toList()) Files.copy(p, rules.resolve("parsers").resolve(p.getFileName()));
+        }
+        Path res = Path.of("../engine/src/test/resources/ml");
+        Files.copy(res.resolve("test-iforest.onnx"), rules.resolve("models/test-iforest.onnx"));
+        Files.copy(res.resolve("test-iforest.json"), rules.resolve("models/test-iforest.json"));
+        Files.writeString(rules.resolve("detectors/anomaly-test.yaml"), """
+                name: anomaly-test
+                eventType: ANOMALY
+                severity: 3
+                parsers: [nginx-access-body, nginx-access]
+                model: { name: test-iforest, threshold: 1 }
+                bucket: { capacity: 2, leakspeed: 30s }
+                action: { mode: simulate, threshold: 1, window: 60s }
+                """);
+        Path log = tmp.resolve("ml.log");
+        Files.write(log, List.of(
+                line("5.5.5.5", "12:00:00", "/a"), line("5.5.5.5", "12:00:01", "/b"),
+                line("5.5.5.5", "12:00:02", "/c"), line("5.5.5.5", "12:00:03", "/d")), StandardCharsets.UTF_8);
+        Path report = tmp.resolve("ml.json");
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        int code = ReplayCommand.run(new String[] {"--replay", log.toString(), "--rules", rules.toString(),
+                "--report", report.toString()}, new PrintStream(buf, true, StandardCharsets.UTF_8));
+        String j = Files.readString(report);
+        assertEquals(0, code, buf.toString(StandardCharsets.UTF_8));
+        assertTrue(!j.contains("MODEL:"), "model yüklenebilmeli: " + j);
+        assertTrue(j.contains("\"anomaly-test\": {\"events\": 1, \"thresholdHits\": 1, \"bans\": 0, \"simulatedBans\": 1"), j);
+        assertTrue(j.contains("\"samples\": [\"3: 3 istek / 2 sn\"]"), "kova 3. anomalide taştı: " + j);
+    }
+
+    @Test
     void badUsageReturnsTwo() throws Exception {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         PrintStream out = new PrintStream(buf, true, StandardCharsets.UTF_8);

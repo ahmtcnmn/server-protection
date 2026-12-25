@@ -279,6 +279,9 @@ export interface RuleDetector {
   virtualPatch: boolean;
   appliesTo: { ecosystem: string; name: string; versionRange: string }[];
   file: string | null;
+  // Madde 5a: kova (yalnız taşınca olay); Madde 11: ML kuralı (patterns yerine model skoru)
+  bucket: { capacity: number; leakspeed: string | number; distinct: string | null; blackhole: string | number } | null;
+  model: { name: string; threshold: number } | null;
 }
 
 export interface RulesStatus {

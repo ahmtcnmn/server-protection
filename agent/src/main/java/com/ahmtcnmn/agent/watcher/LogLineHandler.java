@@ -17,6 +17,7 @@ import com.ahmtcnmn.engine.CompiledParser;
 import com.ahmtcnmn.engine.Detection;
 import com.ahmtcnmn.engine.ParsedLine;
 import com.ahmtcnmn.engine.RuleSet;
+import com.ahmtcnmn.engine.ml.ModelStage;
 import com.ahmtcnmn.engine.scenario.BucketStage;
 
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,7 @@ public class LogLineHandler {
 
     // Kova durumu bellekte (Agent yeniden başlarsa sıfırlanır; en fazla bir kova dolumu kadar sayım kaybolur)
     private final BucketStage bucketStage = new BucketStage();
+    private final ModelStage modelStage = new ModelStage();
 
     // "Parser tanımlı değil" uyarısını kaynak başına bir kez yaz
     private final Set<String> warned = ConcurrentHashMap.newKeySet();
@@ -56,6 +58,12 @@ public class LogLineHandler {
         List<Detection> found = new ArrayList<>();
         for (Detector detector : detectors) {
             found.addAll(detector.detect(parsed));
+        }
+        // ML kuralları (Madde 11): skor eşiğin altındaysa tespit; ardından kova (tek anormal istek olay değil)
+        found.addAll(modelStage.apply(ruleService.rules(), parsed));
+        String modelError = modelStage.lastError();
+        if (modelError != null && warned.add("model|" + modelError)) {
+            ColorLogger.warn("MODEL", modelError + " — ML kuralı atlanıyor");
         }
         // bucket'lı kurallar (Madde 5a) burada sayılır; yalnız kova taşınca olay olur, normal trafik Manager'a gitmez
         for (Detection d : bucketStage.apply(ruleService.rules(), parsed, found, observedAt)) {

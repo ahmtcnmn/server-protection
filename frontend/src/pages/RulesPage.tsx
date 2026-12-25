@@ -33,6 +33,22 @@ function DetectorRow({ d }: { d: RuleDetector }) {
             {d.virtualPatch && (
               <span className="px-1.5 py-0.5 rounded-sm border font-label-caps text-[10px] bg-primary/15 text-primary border-primary/30">VIRTUAL PATCH</span>
             )}
+            {d.model && (
+              <span
+                title={`ML modeli: ${d.model.name}, skor < ${d.model.threshold} anormal`}
+                className="px-1.5 py-0.5 rounded-sm border font-label-caps text-[10px] bg-warning/15 text-warning border-warning/30"
+              >
+                ML · {d.model.name}
+              </span>
+            )}
+            {d.bucket && (
+              <span
+                title={`Kova: ${d.bucket.capacity} kapasite, ${formatWindow(d.bucket.leakspeed)} sızma${d.bucket.distinct ? `, farklı ${d.bucket.distinct}` : ''}`}
+                className="px-1.5 py-0.5 rounded-sm border font-label-caps text-[10px] bg-surface-variant text-on-surface-variant border-border"
+              >
+                BUCKET {d.bucket.capacity}/{formatWindow(d.bucket.leakspeed)}
+              </span>
+            )}
           </div>
           <div className="text-on-surface-variant text-[11px] pl-6 truncate max-w-[420px]" title={d.description ?? ''}>
             {d.description}

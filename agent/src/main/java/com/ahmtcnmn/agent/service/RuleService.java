@@ -129,7 +129,7 @@ public class RuleService {
     }
 
     /**
-     * Kural klasörlerindeki (parsers/, detectors/, virtual-patches/) .yaml dosyalarını Manager'ın setiyle eşitler: her dosya önce geçici
+     * Kural klasörlerindeki (parsers/, detectors/, virtual-patches/, models/) dosyaları Manager'ın setiyle eşitler: her dosya önce geçici
      * dosyaya yazılıp yerine taşınır, sette olmayan .yaml dosyaları silinir. Diğer klasörlere (ör. tests/) dokunulmaz.
      */
     private void writeToDisk(Map<String, String> files) throws IOException {
@@ -150,11 +150,12 @@ public class RuleService {
             if (!target.startsWith(rulesDir)) {
                 throw new IOException("klasör dışına yazma engellendi: " + e.getKey());
             }
-            if (Files.exists(target) && Files.readString(target, StandardCharsets.UTF_8).equals(e.getValue())) {
+            if (Files.exists(target) && RuleLoader.toMapContent(e.getKey(), Files.readAllBytes(target)).equals(e.getValue())) {
                 continue;
             }
             Path tmp = target.resolveSibling("." + target.getFileName() + ".tmp");
-            Files.writeString(tmp, e.getValue(), StandardCharsets.UTF_8);
+            // .onnx haritada base64, diskte ikili (Madde 11); diğerleri UTF-8
+            Files.write(tmp, RuleLoader.toDiskBytes(e.getKey(), e.getValue()));
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         }
     }

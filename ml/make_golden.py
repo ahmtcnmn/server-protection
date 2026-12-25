@@ -81,6 +81,12 @@ def main():
     onx = to_onnx(model, X[:1], target_opset={"": 17, "ai.onnx.ml": 3})
     mpath = OUT.parent / "test-iforest.onnx"
     mpath.write_bytes(onx.SerializeToString())
+    import hashlib
+    import json
+    (OUT.parent / "test-iforest.json").write_text(json.dumps({
+        "name": "test-iforest", "featureVersion": FEATURE_VERSION,
+        "sha256": hashlib.sha256(mpath.read_bytes()).hexdigest(),
+        "note": "yalnız test: golden-features.tsv satırlarıyla eğitilmiş küçük model"}, indent=2) + "\n", encoding="utf-8")
     sess = ort.InferenceSession(str(mpath))
     scores = np.asarray(sess.run(None, {sess.get_inputs()[0].name: X})[1]).ravel()
     with open(OUT.parent / "golden-scores.tsv", "w", encoding="utf-8", newline="\n") as f:

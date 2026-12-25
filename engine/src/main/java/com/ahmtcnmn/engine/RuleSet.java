@@ -14,11 +14,22 @@ public final class RuleSet {
     private final Map<String, CompiledParser> parsers;
     private final List<CompiledDetector> detectors;
     private final String version;
+    private final Map<String, byte[]> models;
 
     RuleSet(Map<String, CompiledParser> parsers, List<CompiledDetector> detectors, String version) {
+        this(parsers, detectors, version, Map.of());
+    }
+
+    RuleSet(Map<String, CompiledParser> parsers, List<CompiledDetector> detectors, String version, Map<String, byte[]> models) {
         this.parsers = Map.copyOf(parsers);
         this.detectors = List.copyOf(detectors);
         this.version = version;
+        this.models = Map.copyOf(models);
+    }
+
+    /** rules/models/&lt;name&gt;.onnx baytları (doğrulanmış: boyut, SHA-256, feature sürümü). Modeli çalıştırmak Agent'ın işi. */
+    public Optional<byte[]> model(String name) {
+        return Optional.ofNullable(models.get(name));
     }
 
     public Optional<CompiledParser> parser(String name) {
@@ -41,6 +52,7 @@ public final class RuleSet {
     public String summary() {
         long patches = detectors.stream().filter(d -> d.spec().virtualPatch()).count();
         return parsers.size() + " parser, " + (detectors.size() - patches) + " detector"
-                + (patches > 0 ? ", " + patches + " sanal yama" : "");
+                + (patches > 0 ? ", " + patches + " sanal yama" : "")
+                + (models.isEmpty() ? "" : ", " + models.size() + " model");
     }
 }

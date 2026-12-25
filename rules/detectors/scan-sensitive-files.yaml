@@ -1,0 +1,33 @@
+# Hiçbir sitenin herkese açık sunmaması gereken dosyaların taranması (Madde 5a / 16.4, 2026-12-25).
+# Yanıt kodundan bağımsız: dosya sitede olsa da olmasa da bu yolları isteyen meşru bir ziyaretçi yok (parola, anahtar,
+# kaynak kodu, yedek arar). Her sitede işe yarar; VDS'te en çok denenen istek /.env (4 ayda ~16 bin).
+# Bazı sitelerde GERÇEKTEN var olan yollar (/wp-login.php, /xmlrpc.php, /phpmyadmin/, /admin, phpinfo.php) bilerek
+# yok: site sahibini banlardı. Onlar http-404-scan (davranış) ve Madde 18 (giriş koruması) ile ele alınır.
+# Eşik 5 dakikada 2: merak edip bir kez /.env yazan kullanıcı ve CGNAT için tek istekte ban yok; tarayıcılar bir
+# seferde onlarca yol denediği için 2'ye hemen ulaşır.
+name: scan-sensitive-files
+description: URL'de gizli/hassas dosya taraması (.env, .git, anahtarlar, yedekler)
+eventType: SENSITIVE_FILE_PROBE
+severity: 4
+parsers: [nginx-access-body, nginx-access]
+field: url
+transforms: [urlDecode, urlDecode]
+maxLength: 4096
+action: { mode: block, threshold: 2, window: 5m }
+patterns:
+  # Ortam dosyaları: /.env, /.env.production, /api/.env
+  - '(?i)(^|/)\.env(\.[a-z0-9_-]+)?($|[?#/])'
+  # Kaynak kodu ve sürüm kontrolü: /.git/config, /.svn/entries, /.hg/
+  - '(?i)(^|/)\.(git|svn|hg|bzr)(/|$)'
+  # Bulut ve sunucu anahtarları
+  - '(?i)(^|/)\.(aws|ssh|docker|kube)/|/id_(rsa|dsa|ecdsa|ed25519)\b'
+  # WordPress ayar dosyası ve yedekleri (WordPress bunu hiçbir zaman herkese sunmaz)
+  - '(?i)(^|/)wp-config\.php'
+  # Yedek ve dump uzantıları: index.php.bak, dump.sql, db.sql.gz, config.php.old, x.swp
+  - '(?i)\.(sql|sql\.gz|sql\.zip|sql\.tar\.gz|bak|old|orig|save|swp)($|[?#])'
+  # Site yedek arşivleri: /backup.zip, /www.tar.gz, /site.rar
+  - '(?i)(^|/)(backup|backups|site|www|wwwroot|htdocs|public_html|db|database|dump)\.(zip|tar|tar\.gz|tgz|rar|7z)($|[?#])'
+  # Sunucu ve editör kalıntıları
+  - '(?i)(^|/)\.(htpasswd|htaccess|ds_store|vscode/sftp\.json|idea/)'
+  # Bilinen açık ve iç bilgi uç noktaları: PHPUnit eval-stdin (RCE), Spring actuator, Apache server-status
+  - '(?i)/vendor/phpunit/.*?/eval-stdin\.php|/actuator/(env|heapdump|configprops|mappings)\b|(^|/)server-status\b'

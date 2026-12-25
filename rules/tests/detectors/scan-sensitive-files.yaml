@@ -1,0 +1,45 @@
+detector: scan-sensitive-files
+match:
+  - name: .env (VDS'te en çok denenen)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /.env HTTP/1.1" 404 0 "-" "Mozilla"'
+    matched: /.env
+  - name: Alt klasörde .env.production
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /api/.env.production HTTP/1.1" 404 0 "-" "curl"'
+  - name: .git/config
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /.git/config HTTP/1.1" 404 0 "-" "curl"'
+  - name: AWS kimlik dosyası
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /.aws/credentials HTTP/1.1" 404 0 "-" "curl"'
+  - name: wp-config yedeği
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /wp-config.php.bak HTTP/1.1" 404 0 "-" "curl"'
+  - name: Veritabanı dump'ı
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /db.sql.gz HTTP/1.1" 404 0 "-" "curl"'
+  - name: Site yedek arşivi
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /backup.zip HTTP/1.1" 404 0 "-" "curl"'
+  - name: .htpasswd
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /.htpasswd HTTP/1.1" 403 0 "-" "curl"'
+  - name: PHPUnit eval-stdin (RCE)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "POST /vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php HTTP/1.1" 404 0 "-" "curl"'
+  - name: Spring actuator
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /actuator/env HTTP/1.1" 404 0 "-" "curl"'
+  - name: Kodlanmış .env (çift decode)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /%252eenv HTTP/1.1" 404 0 "-" "curl"'
+  - name: Gövdeli log biçiminde (sentinel_body)
+    line: '203.0.113.7 - - [20/Dec/2026:13:00:00 +0000] "GET /.git/HEAD HTTP/2.0" 404 0 "" "curl" ""'
+
+noMatch:
+  - name: Normal sayfa
+    line: '37.154.97.244 - - [29/Oct/2026:16:21:02 +0000] "GET /?_rsc=8nTjltbQWvg6NcbE HTTP/2.0" 200 10101 "https://mtmadana.com/" "Mozilla/5.0 (iPhone)"'
+  - name: WordPress giriş sayfası (bazı sitelerde gerçekten var; bu kuralın işi değil)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /wp-login.php HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: env kelimesi geçen normal yol
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /blog/environment-variables HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: .github değil .git
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /docs/.github-guide HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: old kelimesi (uzantı değil)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /products/gold-ring HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: Normal indirme arşivi
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /downloads/manual-v2.zip HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: Next.js statik dosyası
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /_next/static/chunks/main-abc123.js HTTP/2.0" 200 0 "-" "Mozilla"'
+  - name: Saldırı yalnız Referer'da
+    line: '6.6.6.6 - - [03/Nov/2026:00:24:05 +0000] "GET / HTTP/1.1" 200 0 "https://x/.env" "Mozilla"'

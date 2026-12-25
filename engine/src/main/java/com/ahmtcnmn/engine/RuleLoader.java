@@ -40,6 +40,7 @@ import com.ahmtcnmn.engine.spec.AppliesToSpec;
 import com.ahmtcnmn.engine.spec.AppliesToSpec.Ecosystem;
 import com.ahmtcnmn.engine.spec.AppliesToSpec.Op;
 import com.ahmtcnmn.engine.spec.AppliesToSpec.VersionConstraint;
+import com.ahmtcnmn.engine.spec.BucketSpec;
 import com.ahmtcnmn.engine.spec.ConditionSpec;
 import com.ahmtcnmn.engine.spec.DetectorSpec;
 import com.ahmtcnmn.engine.spec.MetaSpec;
@@ -71,8 +72,16 @@ public final class RuleLoader {
 
     private static final Set<String> PARSER_KEYS = Set.of("name", "description", "regex", "extract", "timeFormat");
     private static final Set<String> DETECTOR_KEYS = Set.of("name", "description", "eventType", "severity",
-            "parsers", "field", "transforms", "maxLength", "patterns", "conditions", "action", "meta", "appliesTo");
-    private static final Set<String> CONDITION_KEYS = Set.of("field", "transforms", "patterns");
+            "parsers", "field", "transforms", "maxLength", "patterns", "exclude", "conditions", "action", "meta", "appliesTo",
+            "bucket");
+    private static final Set<String> CONDITION_KEYS = Set.of("field", "transforms", "patterns", "exclude");
+    private static final Set<String> BUCKET_KEYS = Set.of("capacity", "leakspeed", "distinct", "blackhole");
+    private static final int MAX_CAPACITY = 10_000;
+    // leakspeed: sayı + birim (ms, s, m), ör. 500ms, 10s
+    private static final Pattern LEAKSPEED = Pattern.compile("^([1-9][0-9]{0,5})(ms|s|m)$");
+    private static final Duration MIN_LEAKSPEED = Duration.ofMillis(10);
+    private static final Duration MAX_LEAKSPEED = Duration.ofHours(1);
+    private static final Duration DEFAULT_BLACKHOLE = Duration.ofMinutes(5);
     private static final Set<String> META_KEYS = Set.of("cve", "source", "createdBy", "approvedBy", "createdAt");
     private static final int MAX_CONDITIONS = 8;
     private static final Pattern CVE = Pattern.compile("^CVE-\\d{4}-\\d{4,7}$");
@@ -236,11 +245,11 @@ public final class RuleLoader {
         }
 
         // Kısa biçim (field + transforms + patterns) ya da conditions: ikisi birden olmaz
-        boolean shortForm = f.has("field") || f.has("transforms") || f.has("patterns");
+        boolean shortForm = f.has("field") || f.has("transforms") || f.has("patterns") || f.has("exclude");
         List<Fields> conditionFields;
         if (f.has("conditions")) {
             if (shortForm) {
-                throw new RuleValidationException(file + ": conditions varken field/transforms/patterns yazılmaz; "
+                throw new RuleValidationException(file + ": conditions varken field/transforms/patterns/exclude yazılmaz; "
                         + "hepsini conditions içine taşıyın");
             }
             conditionFields = f.nestedList("conditions", CONDITION_KEYS);
@@ -282,11 +291,22 @@ public final class RuleLoader {
                 PatternSafety.check(file, key, pattern, maxLength);
                 patterns.add(pattern);
             }
-            conditionSpecs.add(new ConditionSpec(field, c.stringList("transforms"), List.copyOf(patternSources)));
-            conditions.add(new CompiledDetector.Condition(field, List.copyOf(transforms), List.copyOf(patterns)));
+            List<String> excludeSources = c.stringList("exclude");
+            List<Pattern> exclude = new ArrayList<>();
+            for (int j = 0; j < excludeSources.size(); j++) {
+                String key = where + "exclude[" + j + "]";
+                Pattern pattern = compile(file, key, excludeSources.get(j));
+                PatternSafety.check(file, key, pattern, maxLength);
+                exclude.add(pattern);
+            }
+            conditionSpecs.add(new ConditionSpec(field, c.stringList("transforms"), List.copyOf(patternSources),
+                    List.copyOf(excludeSources)));
+            conditions.add(new CompiledDetector.Condition(field, List.copyOf(transforms), List.copyOf(patterns),
+                    List.copyOf(exclude)));
         }
 
         ActionSpec action = action(file, f.nested("action", ACTION_KEYS));
+        BucketSpec bucket = f.has("bucket") ? bucket(file, f.nested("bucket", BUCKET_KEYS), parserNames, parsers) : null;
 
         MetaSpec meta = f.has("meta") ? meta(file, f.nested("meta", META_KEYS)) : null;
 
@@ -312,8 +332,57 @@ public final class RuleLoader {
         }
 
         DetectorSpec spec = new DetectorSpec(name, f.optionalString("description"), eventType, severity,
-                List.copyOf(parserNames), List.copyOf(conditionSpecs), maxLength, action, meta, virtualPatch, List.copyOf(appliesTo));
+                List.copyOf(parserNames), List.copyOf(conditionSpecs), maxLength, action, meta, virtualPatch, List.copyOf(appliesTo),
+                bucket);
         return new CompiledDetector(spec, List.copyOf(conditions));
+    }
+
+    private static BucketSpec bucket(String file, Fields b, List<String> parserNames, Map<String, CompiledParser> parsers) {
+        int capacity = b.integer("capacity", null);
+        if (capacity < 1 || capacity > MAX_CAPACITY) {
+            throw new RuleValidationException(file + ": bucket.capacity 1 ile " + MAX_CAPACITY + " arasında olmalı: " + capacity);
+        }
+        String leakSource = b.requiredString("leakspeed");
+        Matcher m = LEAKSPEED.matcher(leakSource);
+        if (!m.matches()) {
+            throw new RuleValidationException(file + ": bucket.leakspeed sayı ve birim olmalı (ör. 500ms, 10s, 1m): " + leakSource);
+        }
+        long amount = Long.parseLong(m.group(1));
+        Duration leak = switch (m.group(2)) {
+            case "ms" -> Duration.ofMillis(amount);
+            case "s" -> Duration.ofSeconds(amount);
+            default -> Duration.ofMinutes(amount);
+        };
+        if (leak.compareTo(MIN_LEAKSPEED) < 0 || leak.compareTo(MAX_LEAKSPEED) > 0) {
+            throw new RuleValidationException(file + ": bucket.leakspeed 10ms ile 1 saat arasında olmalı: " + leakSource);
+        }
+        String distinct = b.optionalString("distinct");
+        if (distinct != null) {
+            for (String p : parserNames) {
+                if (!parsers.get(p).fieldNames().contains(distinct)) {
+                    throw new RuleValidationException(file + ": bucket.distinct: '" + p + "' parser'ı '" + distinct
+                            + "' alanını üretmiyor (var olanlar: " + parsers.get(p).fieldNames() + ")");
+                }
+            }
+        }
+        Duration blackhole = DEFAULT_BLACKHOLE;
+        String bhSource = b.optionalString("blackhole");
+        if (bhSource != null) {
+            Matcher w = WINDOW.matcher(bhSource);
+            if (!w.matches()) {
+                throw new RuleValidationException(file + ": bucket.blackhole sayı ve birim olmalı (ör. 60s, 5m, 1h): " + bhSource);
+            }
+            long n = Long.parseLong(w.group(1));
+            blackhole = switch (w.group(2)) {
+                case "s" -> Duration.ofSeconds(n);
+                case "m" -> Duration.ofMinutes(n);
+                default -> Duration.ofHours(n);
+            };
+            if (blackhole.compareTo(MAX_WINDOW) > 0) {
+                throw new RuleValidationException(file + ": bucket.blackhole en fazla 24 saat olabilir: " + bhSource);
+            }
+        }
+        return new BucketSpec(capacity, leak, distinct, blackhole);
     }
 
     private static AppliesToSpec appliesTo(String file, String where, Fields a) {

@@ -10,6 +10,7 @@ import java.util.List;
  * action: eşleşme üzerine Manager'ın ne yapacağı (zorunlu). meta: kuralın kökeni (detector'da isteğe bağlı, null olabilir).
  * virtualPatch: dosya virtual-patches/ altında; o zaman appliesTo ve meta zorunlu.
  * appliesTo: kuralın hedeflediği yazılımlar, biri envanterde varsa kural çalışır (boş liste = her yerde çalışır).
+ * bucket: verildiyse eşleşmeler IP başına leaky bucket'ta sayılır, yalnız taşınca olay üretilir (Madde 5a; null = her eşleşme olay).
  */
 public record DetectorSpec(
         String name,
@@ -22,5 +23,6 @@ public record DetectorSpec(
         ActionSpec action,
         MetaSpec meta,
         boolean virtualPatch,
-        List<AppliesToSpec> appliesTo) {
+        List<AppliesToSpec> appliesTo,
+        BucketSpec bucket) {
 }

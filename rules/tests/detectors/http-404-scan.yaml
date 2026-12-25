@@ -1,0 +1,38 @@
+# Bu testler tek satırın KOVAYA SAYILIP SAYILMADIĞINI doğrular (koşullar). Kovanın taşması (capacity, leakspeed,
+# distinct) engine'deki LeakyBucketsTest ve Agent'taki ReplayCommandTest ile test edilir.
+detector: http-404-scan
+match:
+  - name: Var olmayan .env (404)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /.env HTTP/1.1" 404 0 "-" "Mozilla"'
+  - name: Eklenti yoklaması (404)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /wp-content/plugins/revslider/readme.txt HTTP/1.1" 404 0 "-" "Mozilla"'
+  - name: Sorguya statik uzantı ekleyerek kaçma denemesi sayılır
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /.env?x=.css HTTP/1.1" 404 0 "-" "curl"'
+  - name: /_next/ öneki ile yol geçişi sayılır
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /_next/../.env HTTP/1.1" 404 0 "-" "curl"'
+  - name: Kodlanmış nokta ile yol geçişi sayılır
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /_next/%2e%2e/wp-config.php HTTP/1.1" 404 0 "-" "curl"'
+  - name: .well-known öneki ile yol geçişi sayılır
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /.well-known/../.git/config HTTP/1.1" 404 0 "-" "curl"'
+  - name: Statik uzantılı ama yol geçişli istek sayılır
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /static/../../etc/passwd.css HTTP/1.1" 404 0 "-" "curl"'
+  - name: Gövdeli log biçiminde (sentinel_body)
+    line: '203.0.113.7 - - [20/Dec/2026:13:00:00 +0000] "GET /phpmyadmin/ HTTP/2.0" 404 0 "" "curl" ""'
+
+noMatch:
+  - name: Var olan sayfa (200)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /wp-login.php HTTP/1.1" 200 0 "-" "Mozilla"'
+  - name: Tarayıcının kendiliğinden istediği favicon (404)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /favicon.ico HTTP/1.1" 404 0 "-" "Mozilla"'
+  - name: apple-touch-icon (404)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /apple-touch-icon-precomposed.png HTTP/1.1" 404 0 "-" "Safari"'
+  - name: robots.txt (404)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /robots.txt HTTP/1.1" 404 0 "-" "Googlebot"'
+  - name: Yeniden yayın sonrası eski Next.js dosyası (404; gerçek ziyaretçi olabilir)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /_next/static/chunks/310vm2bl3xxpt.js HTTP/2.0" 404 0 "-" "Mozilla"'
+  - name: Sorgusu olan eski statik dosya (404)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /_next/static/css/app.css?v=7 HTTP/2.0" 404 0 "-" "Mozilla"'
+  - name: Kırık resim (404)
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /images/eski-logo.png?v=3 HTTP/1.1" 404 0 "-" "Mozilla"'
+  - name: Yetkisiz (403) sayılmaz
+    line: '1.2.3.4 - - [24/Dec/2026:00:00:00 +0000] "GET /.htaccess HTTP/1.1" 403 0 "-" "curl"'

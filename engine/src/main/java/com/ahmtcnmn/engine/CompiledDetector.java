@@ -51,8 +51,8 @@ public final class CompiledDetector {
         }
     }
 
-    /** Derlenmiş koşul: alan, dönüşümler ve desenler (biri eşleşmesi yeter). */
-    record Condition(String field, List<Transform> transforms, List<Pattern> patterns) {}
+    /** Derlenmiş koşul: alan, dönüşümler, desenler (biri eşleşmesi yeter) ve hariç tutma desenleri (biri eşleşirse yok). */
+    record Condition(String field, List<Transform> transforms, List<Pattern> patterns, List<Pattern> exclude) {}
 
     private final DetectorSpec spec;
     private final List<Condition> conditions;
@@ -90,6 +90,11 @@ public final class CompiledDetector {
             }
             if (value.length() > spec.maxLength()) {
                 value = value.substring(0, spec.maxLength());
+            }
+            for (Pattern x : c.exclude()) {
+                if (x.matcher(value).find()) {
+                    return Optional.empty(); // hariç tutulan değer (ör. statik dosya)
+                }
             }
             last = null;
             for (Pattern p : c.patterns()) {

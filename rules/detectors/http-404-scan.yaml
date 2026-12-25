@@ -1,0 +1,31 @@
+# Var olmayan yolları kısa sürede çok sayıda deneyen tarayıcılar (Madde 5a / 16.4, 2026-12-25).
+# scan-sensitive-files'ın listesinde olmayan yolları da yakalayan genel ağ: yeni çıkan bir açık için denenen yollar,
+# dizin taraması, eklenti/tema yoklaması. Her 404 bir olay DEĞİL: Agent IP başına kovada sayar, yalnız kova taşınca
+# Manager'a tek olay gider ("16 farklı url / 40 sn").
+# distinct: url → aynı yolun tekrarı sayılmaz (sayfadaki kırık bir resim linki ziyaretçiyi doldurmaz).
+# capacity 15, leakspeed 10s: kova 10 sn'de 1 boşalır; kısa sürede 15'ten fazla FARKLI olmayan yol deneyen IP taşar.
+# Tarayıcıların kendiliğinden istediği dosyalar (favicon, apple-touch-icon, robots.txt, sitemap) sayılmaz.
+# Statik dosyalar (/_next/, css, js, resim, font) sayılmaz: site yeniden yayınlanınca sayfası açık kalan gerçek
+# ziyaretçi eski sürümün dosyalarını isteyip art arda farklı 404 alabilir (VDS Replay'inde /_next/static/chunks 404'leri
+# görüldü, 2026-12-25). Tarayıcılar asıl olarak .php, .env, readme.txt, wlwmanifest.xml gibi yolları dener.
+# Önce simulate (Madde 8): değerler 4 aylık VDS logu Replay'den geçirilerek ayarlanır, sonra block.
+# User-Agent'a göre bot muafiyeti yok (taklit edilir).
+name: http-404-scan
+description: Kısa sürede çok sayıda farklı var olmayan yol (404) deneyen IP
+eventType: HTTP_SCAN
+severity: 3
+parsers: [nginx-access-body, nginx-access]
+maxLength: 4096
+conditions:
+  - field: url
+    patterns: ['^/']
+    # Muafiyetler yalnız YOLA bakar (sorgu kısmı ?x=.css ile kaçış olmasın) ve ../ ya da %2e içeren yolu muaf tutmaz
+    # (/_next/../.env nginx'te /.env'e normalleşir). Güvenlik incelemesi bulgusu, 2026-12-25.
+    exclude:
+      - '(?i)^/(favicon\.ico|apple-touch-icon[a-z0-9._-]*\.png|robots\.txt|sitemap[a-z0-9._-]*\.xml|ads\.txt)($|\?)'
+      - '(?i)^/(_next|\.well-known)/(?![^?]*(\.\.|%2e))'
+      - '(?i)^(?![^?]*(\.\.|%2e))[^?]*\.(css|js|mjs|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|eot)($|\?)'
+  - field: status
+    patterns: ['^404$']
+bucket: { capacity: 15, leakspeed: 10s, distinct: url, blackhole: 5m }
+action: { mode: simulate, threshold: 1, window: 60s }

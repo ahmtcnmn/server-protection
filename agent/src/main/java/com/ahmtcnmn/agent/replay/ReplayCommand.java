@@ -29,6 +29,7 @@ import com.ahmtcnmn.engine.ParsedLine;
 import com.ahmtcnmn.engine.RuleLoader;
 import com.ahmtcnmn.engine.RuleSet;
 import com.ahmtcnmn.engine.scenario.BanSimulator;
+import com.ahmtcnmn.engine.scenario.BucketStage;
 import com.ahmtcnmn.engine.scenario.IpList;
 import com.ahmtcnmn.engine.scenario.ThresholdCounter;
 import com.ahmtcnmn.engine.spec.ActionSpec;
@@ -37,7 +38,8 @@ import com.ahmtcnmn.engine.spec.ActionSpec;
  * Replay (çevrimdışı test) modu, Madde 9: eski bir log dosyası baştan okunur, canlı sistemin vereceği kararlar
  * simüle edilir. Spring başlatılmaz: Manager'a bağlanmak, ufw çalıştırmak ya da ağa çıkmak yapı gereği mümkün değil.
  *
- * Zincir canlıyla aynı: parser (sırayla, ilk uyan) → detector'lar → ThresholdCounter (Manager'ın kullandığı sınıf)
+ * Zincir canlıyla aynı: parser (sırayla, ilk uyan) → detector'lar → BucketStage (Agent'ın kova aşaması, Madde 5a)
+ * → ThresholdCounter (Manager'ın kullandığı sınıf)
  * → BanSimulator (DecisionService kuralları). Zaman log satırından alınır. Banlı IP'nin sonraki istekleri canlıda
  * ufw'ye takılacağı için tespite girmez, "engellenirdi" diye sayılır. Canlıdaki ~1 sn'lik tespit→ban gecikmesi
  * simüle edilmez (o arada geçen istekler burada engellenmiş sayılır).
@@ -153,6 +155,7 @@ public final class ReplayCommand {
         private final Options o;
         private final RuleSet rules;
         private final ThresholdCounter counter = new ThresholdCounter();
+        private final BucketStage bucketStage = new BucketStage();
         private final BanSimulator bans;
         private final Report r = new Report();
         private final Map<Long, Boolean> labels;
@@ -199,6 +202,9 @@ public final class ReplayCommand {
                         for (CompiledDetector d : detectors) {
                             if (d.appliesTo(p.parser())) d.detect(p).ifPresent(found::add);
                         }
+                        // bucket'lı kurallar (Madde 5a): canlıdaki gibi yalnız kova taşınca olay; banlı IP'nin isteği
+                        // canlıda sunucuya ulaşmadığı için kovaya da dökülmez
+                        if (!blocked) found = bucketStage.apply(rules, p, found, at);
                         boolean instant = false, anyBlock = false;
                         for (Detection d : found) {
                             ActionSpec action = d.rule() == null ? null : actionOf(d.rule());

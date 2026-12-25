@@ -219,7 +219,7 @@ class RuleLoaderTest {
     @Test
     void invalidConditionsAreRejected() {
         assertTrue(errorWhen(f -> f.put("detectors/bad.yaml", detector("field: url\n" + POST_PATCH)))
-                .contains("conditions varken field/transforms/patterns yazılmaz"));
+                .contains("conditions varken field/transforms/patterns/exclude yazılmaz"));
         assertTrue(errorWhen(f -> f.put("detectors/bad.yaml", detector("conditions: []\n")))
                 .contains("conditions 1 ile 8"));
         assertTrue(errorWhen(f -> f.put("detectors/bad.yaml", detector("conditions:\n  - field: url\n")))

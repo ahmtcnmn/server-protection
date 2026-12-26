@@ -51,7 +51,7 @@ def _shape(value: str) -> str:
 
 
 FORM = re.compile(r"^[^=&<>\s]+=[^&\r\n]*(?:&[^=&<>\s]+=[^&\r\n]*)*$")
-XML_VALUE = re.compile(r"(?s)(<(value|string|int|i4|base64|param)>)(.*?)(</\2>)")
+XML_METHOD = re.compile(r"<methodName>\s*([A-Za-z0-9_.:]{1,64})\s*</methodName>")
 
 
 def _mask_value(name: str, v: str) -> str:
@@ -88,8 +88,11 @@ def mask_url(url: str) -> str:
 
 
 def _mask_xml(body: str) -> str:
-    """XML-RPC gibi gövdeler: etiket yapısı ve methodName kalır, bütün değerler şekil özetine döner."""
-    return XML_VALUE.sub(lambda m: m.group(1) + _shape(m.group(3)) + m.group(4), body)
+    """XML (XML-RPC, SOAP…): fail-closed. Yalnız methodName (xmlrpc kaba kuvvet tespiti için) kalır, gövdenin tamamı
+    şekil özetine döner; etiket adları, nitelikler ve yarım kalmış metin dahil hiçbir değer gitmez (güvenlik incelemesi)."""
+    m = XML_METHOD.search(body)
+    prefix = f"<methodName>{_scrub(m.group(1))}</methodName> " if m else ""
+    return prefix + _shape(body)
 
 
 def mask_body(body: str) -> str:

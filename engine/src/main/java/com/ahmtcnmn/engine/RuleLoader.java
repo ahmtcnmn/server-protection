@@ -367,8 +367,8 @@ public final class RuleLoader {
         boolean shortForm = f.has("field") || f.has("transforms") || f.has("patterns") || f.has("exclude");
         ModelSpec model = null;
         if (f.has("model")) {
-            if (shortForm || f.has("conditions")) {
-                throw new RuleValidationException(file + ": model kuralında field/patterns/conditions yazılmaz (skor desenin yerine geçer)");
+            if (shortForm) {
+                throw new RuleValidationException(file + ": model kuralında field/patterns kısa biçimi yazılmaz; ön filtre için conditions kullanın");
             }
             Fields m = f.nested("model", MODEL_KEYS);
             String modelName = m.requiredString("name");
@@ -393,9 +393,10 @@ public final class RuleLoader {
             model = new ModelSpec(modelName, threshold);
         }
         List<Fields> conditionFields;
-        if (model != null) {
+        if (model != null && !f.has("conditions")) {
             conditionFields = List.of();
         } else if (f.has("conditions")) {
+            // model kuralında conditions ön filtredir: yalnız tutan satırlar skorlanır (ör. statik dosyalar hariç, 5d)
             if (shortForm) {
                 throw new RuleValidationException(file + ": conditions varken field/transforms/patterns/exclude yazılmaz; "
                         + "hepsini conditions içine taşıyın");

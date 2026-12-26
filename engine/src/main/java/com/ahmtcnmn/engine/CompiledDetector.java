@@ -79,6 +79,18 @@ public final class CompiledDetector {
      * (kurallarda saldırı yükünün bulunduğu koşul en sona yazılır; öncekiler method/yol gibi daraltıcılardır).
      */
     public Optional<Detection> detect(ParsedLine line) {
+        if (spec.model() != null) {
+            return Optional.empty(); // model kuralının koşulları yalnız ön filtredir; tespiti ModelStage yapar
+        }
+        return match(line);
+    }
+
+    /** Model kuralının ön filtresi (Madde 11, 5d): koşul yoksa her satır, varsa yalnız bütün koşulları tutan satır skorlanır. */
+    public boolean passes(ParsedLine line) {
+        return conditions.isEmpty() || match(line).isPresent();
+    }
+
+    private Optional<Detection> match(ParsedLine line) {
         Detection last = null;
         for (Condition c : conditions) {
             String value = c.field() == null ? line.raw() : line.field(c.field());

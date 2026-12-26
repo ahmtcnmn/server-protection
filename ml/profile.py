@@ -21,6 +21,11 @@ import numpy as np
 from features import decode, request
 
 PROFILE_VERSION = 1
+# Budama (5d, denendi ve REDDEDİLDİ): bu sayıdan az görülen 3-gram'lar ve yol+parametre çiftleri profile girmez.
+# Amaç gizlilikti (tek ziyaretçiden gelen nadir 3-gram'lar). VDS'te minCount 2 ve 3, normal isteklerin "görülmemiş"
+# oranını büyütüp ngram_unseen sinyalini etkisiz bıraktı (şüpheli trafikte işaretleme %31 → %0,03). Bu yüzden 1;
+# site profili sunucuya ait veri sayılır ve public repoya konmaz (bkz. RoadMap Madde 11, 5d).
+MIN_COUNT = 1
 SIGNALS = ["iforest", "ngram_mean", "ngram_unseen", "length"]
 SEG = re.compile(r"^(\d+|[0-9a-fA-F]{8,}|[0-9a-fA-F-]{36}|[A-Za-z0-9_-]{20,})$", re.ASCII)
 
@@ -42,7 +47,7 @@ def split(req: str):
     return template(decode(path).decode("latin-1")), params
 
 
-def build(reqs):
+def build(reqs, min_count=MIN_COUNT):
     """reqs: [(method, url, body)] → profil sözlüğü (z ve eşik sonra eklenir)."""
     tri = collections.Counter()
     lengths = collections.defaultdict(list)
@@ -54,13 +59,15 @@ def build(reqs):
         path, params = split(r)
         for k, v in params:
             lengths[path + "\t" + k].append(len(v))
+    tri = {k: v for k, v in tri.items() if v >= min_count}
     total = sum(tri.values())
     return {
         "version": PROFILE_VERSION,
         "total": total,
         "vocab": len(tri) + 1,
+        "minCount": min_count,
         "trigrams": dict(sorted(tri.items())),
-        "lengths": {k: [float(np.mean(v)), float(np.var(v))] for k, v in sorted(lengths.items())},
+        "lengths": {k: [float(np.mean(v)), float(np.var(v))] for k, v in sorted(lengths.items()) if len(v) >= min_count},
     }
 
 

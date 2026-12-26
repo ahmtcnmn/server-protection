@@ -17,6 +17,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.ahmtcnmn.engine.CompiledDetector;
 import com.ahmtcnmn.engine.Detection;
 import com.ahmtcnmn.engine.ParsedLine;
 import com.ahmtcnmn.engine.RuleLoader;
@@ -103,7 +104,26 @@ class ModelRuleTest {
 
         f = files("-0.05");
         f.put("detectors/anomaly-test.yaml", detector("-0.05") + "field: url\npatterns: [x]\n");
-        assertTrue(error(f).contains("model kuralında field/patterns/conditions yazılmaz"));
+        assertTrue(error(f).contains("model kuralında field/patterns kısa biçimi yazılmaz"));
+    }
+
+    @Test
+    void conditionsArePrefilterForModelRule() throws Exception {
+        // 5d: statik dosyalar modele hiç girmez; koşullar regex aşamasında tespit ÜRETMEZ (yalnız ön filtre)
+        Map<String, String> f = files("1");   // eşik 1: her satır anomali (skor < 1)
+        f.put("detectors/anomaly-test.yaml", detector("1") + "conditions:\n  - field: url\n    patterns: ['^/']\n"
+                + "    exclude: ['(?i)^[^?]*\\.(js|css|png)($|\\?)']\n");
+        RuleSet r = RuleLoader.fromFiles(f);
+        CompiledDetector d = r.detectors().get(0);
+        ParsedLine page = parse(r, "/sayfa?a=1");
+        ParsedLine asset = parse(r, "/wp-includes/x.js?ver=6");
+        assertFalse(d.detect(page).isPresent(), "model kuralı regex aşamasında olay üretmez");
+        assertTrue(d.passes(page));
+        assertFalse(d.passes(asset));
+        try (ModelStage stage = new ModelStage()) {
+            assertEquals(1, stage.apply(r, page).size());
+            assertTrue(stage.apply(r, asset).isEmpty(), "hariç tutulan statik dosya skorlanmaz");
+        }
     }
 
     @Test

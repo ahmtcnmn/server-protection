@@ -21,3 +21,9 @@ eval/data/
 ml/.venv/
 ml/data/
 __pycache__/
+
+# Siteye özel ML modeli ve kuralı (Madde 11 5d): profil ziyaretçi isteklerinden üretilir, public repoya girmez.
+# Manager Mac'te bu dosyaları rules/ altından okuyup Agent'a dağıtır. Yeniden üretmek: ml/train.py vds-combo
+rules/models/vds-combo*
+rules/detectors/anomaly-http.yaml
+rules/tests/detectors/anomaly-http.yaml

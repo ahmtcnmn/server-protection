@@ -38,7 +38,7 @@ public final class ModelStage implements AutoCloseable {
         List<Detection> out = null;
         for (CompiledDetector d : rules.detectors()) {
             ModelSpec spec = d.spec().model();
-            if (spec == null || !d.appliesTo(line.parser())) continue;
+            if (spec == null || !d.appliesTo(line.parser()) || !d.passes(line)) continue;
             Optional<Entry> entry = model(rules, spec.name());
             if (entry.isEmpty()) continue;
             String url = line.field("url");

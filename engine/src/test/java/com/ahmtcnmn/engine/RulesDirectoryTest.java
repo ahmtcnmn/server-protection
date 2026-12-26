@@ -174,8 +174,19 @@ class RulesDirectoryTest {
     /** Satırı detector'ın kendi parser'larından geçirir; bu detector'ın sonucunu döner (yoksa null). */
     private static Detection detect(CompiledDetector detector, String line) {
         LogEngine.Result r = LogEngine.process(RULE_SET, line, detector.spec().parsers());
+        if (detector.spec().model() != null) {
+            // model kuralı (Madde 11): tespiti Agent'taki gibi ModelStage yapar (ön filtre + skor); kova burada yok
+            if (!r.parsedOk()) return null;
+            String err = MODEL_STAGE.lastError();
+            Detection d = MODEL_STAGE.apply(RULE_SET, r.parsed()).stream()
+                    .filter(x -> x.rule().equals(detector.name())).findFirst().orElse(null);
+            assertNull(MODEL_STAGE.lastError(), () -> "model yüklenemedi: " + MODEL_STAGE.lastError() + " (önceki: " + err + ")");
+            return d;
+        }
         return r.detections().stream().filter(d -> d.rule().equals(detector.name())).findFirst().orElse(null);
     }
+
+    private static final com.ahmtcnmn.engine.ml.ModelStage MODEL_STAGE = new com.ahmtcnmn.engine.ml.ModelStage();
 
     // ---------------------------------------------------------------- yardımcılar
 

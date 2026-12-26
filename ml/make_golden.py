@@ -98,7 +98,7 @@ def main():
     # v2 birleşik skor aynılığı: aynı test modeli + golden satırlarının ilk yarısından küçük bir site profili.
     # Java SiteProfileTest 4 sinyali ve birleşik skoru (ve onu veren sinyali) aynı üretmeli.
     import profile as prof
-    p = prof.build([(m, u, "") for m, u in samples[:100]])
+    p = prof.build([(m, u, "") for m, u in samples[:100]], min_count=1)
     sig = np.array([prof.signals(p, m, u, "", sc) for (m, u), sc in zip(samples, scores)])
     p["signals"] = prof.SIGNALS
     p["z"] = {n: [float(sig[:, i].mean()), float(sig[:, i].std() or 1.0)] for i, n in enumerate(prof.SIGNALS)}

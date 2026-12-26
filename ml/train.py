@@ -88,6 +88,83 @@ def train_csic():
     })
 
 
+def read_vds(name):
+    import csv as _csv
+    with open(HERE / "data/vds" / f"{name}.tsv", encoding="utf-8", newline="") as f:
+        return [(r["method"], r["url"], r["body"]) for r in _csv.DictReader(f, delimiter="\t", quoting=_csv.QUOTE_NONE,
+                                                                           escapechar="\\")]
+
+
+def train_vds():
+    """Canlı model: VDS'in otomatik ayıklanmış normal trafiği (ml/vds_prep.py; son 30 gün testte, eğitimde yok)."""
+    if not (HERE / "data/vds/train.tsv").exists():
+        sys.exit("veri yok: ml/vds_prep.py")
+    train = read_vds("train")
+    X = matrix(train)
+    model = IsolationForest(**PARAMS).fit(X)
+    s = model.decision_function(X)
+    pct = {f"p{p}": float(np.percentile(s, p)) for p in (0.5, 1, 2, 5)}
+    print(f"eğitim: {len(train)} istek; eğitim skor yüzdelikleri {pct}")
+    tn = matrix(read_vds("test_normal"))
+    sn = model.decision_function(tn)
+    for k, thr in pct.items():
+        print(f"  eşik {k}={thr:+.4f}: son 30 günün temiz trafiğinde ({len(sn)}) alarm {np.mean(sn < thr):.2%}")
+    export(model, X, "vds-iforest", {
+        "name": "vds-iforest", "featureVersion": FEATURE_VERSION, "features": FEATURES,
+        "model": "IsolationForest", "params": {k: v for k, v in PARAMS.items()}, "sklearn": sklearn.__version__,
+        "onnx": onnx.__version__, "trainedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "trainingData": "VDS access log 2026-08-23..2026-11-24, otomatik ayıklanmış normal (ml/vds_prep.py)",
+        "trainingRows": len(train), "score": "decision_function; negatif = anormal; anomali = skor < eşik",
+        "thresholdPercentiles": pct,
+    })
+
+
+def train_combo(kind):
+    """v2 (feature zenginleştirme): IF (20 feature) + site profili (3-gram, yol/parametre uzunluğu), birleşik skor.
+    Eğitim verisi ikiye bölünür: profil 1. yarıdan; IF, z katsayıları ve eşik (birleşik skorun p99,9'u) 2. yarıdan."""
+    import hashlib
+    import random
+    import profile as prof
+    if kind == "csic":
+        data = csic.read(HERE / "data/csic_normalTrafficTraining.txt")
+        source = "CSIC 2010 normalTrafficTraining (4TU ae5d2dd8, sha256 d3344377…)"
+    else:
+        data = read_vds("train")
+        source = "VDS access log 2026-08-23..2026-11-24, otomatik ayıklanmış normal (ml/vds_prep.py)"
+    rng = random.Random(SEED)
+    rng.shuffle(data)
+    half = len(data) // 2
+    p = prof.build(data[:half])
+    fit = data[half:]
+    X = matrix(fit)
+    model = IsolationForest(**PARAMS).fit(X)
+    if_scores = model.decision_function(X)
+    S = np.array([prof.signals(p, m, u, b, sc) for (m, u, b), sc in zip(fit, if_scores)])
+    p["signals"] = prof.SIGNALS
+    p["z"] = {n: [float(S[:, i].mean()), float(S[:, i].std() or 1.0)] for i, n in enumerate(prof.SIGNALS)}
+    comb = np.array([prof.combined(p, row)[0] for row in S])
+    pct = {f"p{q}": float(np.percentile(comb, q)) for q in (99, 99.5, 99.9)}
+    p["threshold"] = pct["p99.9"]
+    name = f"{kind}-combo"
+    out = HERE / "data/models"
+    out.mkdir(parents=True, exist_ok=True)
+    ppath = out / f"{name}-profile.json"
+    ppath.write_text(json.dumps(p, separators=(",", ":")), encoding="utf-8")
+    print(f"{kind} v2: profil {half} istek ({len(p['trigrams'])} 3-gram, {len(p['lengths'])} yol/parametre, "
+          f"{ppath.stat().st_size // 1024} KB); IF {len(fit)} istek; eşik p99,9 = {p['threshold']:.4f}; yüzdelikler {pct}")
+    export(model, X, name, {
+        "name": name, "featureVersion": FEATURE_VERSION, "features": FEATURES, "model": "IsolationForest + site profili",
+        "params": {k: v for k, v in PARAMS.items()}, "sklearn": sklearn.__version__, "onnx": onnx.__version__,
+        "trainedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "trainingData": source,
+        "trainingRows": len(data), "scoreType": "combined-v1",
+        "score": "max z(iforest, ngram_mean, ngram_unseen, length); anomali = skor > eşik",
+        "threshold": p["threshold"], "thresholdPercentiles": pct,
+        "profile": {"file": ppath.name, "sha256": hashlib.sha256(ppath.read_bytes()).hexdigest(),
+                    "version": prof.PROFILE_VERSION},
+    })
+
+
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "csic"
-    {"csic": train_csic}[which]()
+    {"csic": train_csic, "vds": train_vds, "csic-combo": lambda: train_combo("csic"),
+     "vds-combo": lambda: train_combo("vds")}[which]()

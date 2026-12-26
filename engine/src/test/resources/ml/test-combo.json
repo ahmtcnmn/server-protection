@@ -1,0 +1,13 @@
+{
+  "name": "test-combo",
+  "featureVersion": 1,
+  "scoreType": "combined-v1",
+  "threshold": 1.9169723339302693,
+  "sha256": "95ba7b1f322c380f805aba960b8763a2d1eae1357924cfe53752420c0663d207",
+  "profile": {
+    "file": "test-combo-profile.json",
+    "sha256": "12698ff32c5f3337a291273ffbac71beca7559ca64f44aa2a02bf314b0eebaf6",
+    "version": 1
+  },
+  "note": "yaln\u0131z test: test-iforest modeli + golden sat\u0131rlar\u0131ndan k\u00fc\u00e7\u00fck site profili"
+}

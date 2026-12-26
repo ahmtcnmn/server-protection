@@ -95,6 +95,29 @@ def main():
             f.write(repr(float(v)) + "\n")
     print(f"test modeli {mpath.stat().st_size // 1024} KB, {len(scores)} skor")
 
+    # v2 birleşik skor aynılığı: aynı test modeli + golden satırlarının ilk yarısından küçük bir site profili.
+    # Java SiteProfileTest 4 sinyali ve birleşik skoru (ve onu veren sinyali) aynı üretmeli.
+    import profile as prof
+    p = prof.build([(m, u, "") for m, u in samples[:100]])
+    sig = np.array([prof.signals(p, m, u, "", sc) for (m, u), sc in zip(samples, scores)])
+    p["signals"] = prof.SIGNALS
+    p["z"] = {n: [float(sig[:, i].mean()), float(sig[:, i].std() or 1.0)] for i, n in enumerate(prof.SIGNALS)}
+    comb = [prof.combined(p, row) for row in sig]
+    p["threshold"] = float(np.percentile([c[0] for c in comb], 90))
+    ppath = OUT.parent / "test-combo-profile.json"
+    ppath.write_text(json.dumps(p, separators=(",", ":")), encoding="utf-8")
+    (OUT.parent / "test-combo.onnx").write_bytes(mpath.read_bytes())
+    (OUT.parent / "test-combo.json").write_text(json.dumps({
+        "name": "test-combo", "featureVersion": FEATURE_VERSION, "scoreType": "combined-v1", "threshold": p["threshold"],
+        "sha256": hashlib.sha256(mpath.read_bytes()).hexdigest(),
+        "profile": {"file": ppath.name, "sha256": hashlib.sha256(ppath.read_bytes()).hexdigest(), "version": prof.PROFILE_VERSION},
+        "note": "yalnız test: test-iforest modeli + golden satırlarından küçük site profili"}, indent=2) + "\n", encoding="utf-8")
+    with open(OUT.parent / "golden-combined.tsv", "w", encoding="utf-8", newline="\n") as f:
+        f.write("# test-combo ile: " + "\t".join(prof.SIGNALS) + "\tcombined\tsignal; satırlar golden-features.tsv sırasında\n")
+        for row, (c, n) in zip(sig, comb):
+            f.write("\t".join(repr(float(x)) for x in row) + "\t" + repr(float(c)) + "\t" + n + "\n")
+    print(f"test-combo profili {ppath.stat().st_size // 1024} KB, eşik {p['threshold']:.3f}")
+
 
 if __name__ == "__main__":
     main()

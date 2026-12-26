@@ -73,6 +73,9 @@ public final class RuleLoader {
     private static final Pattern MODEL_FILE = Pattern.compile("^models/([a-z0-9][a-z0-9-]{0,63})\\.(onnx|json)$");
     private static final int MAX_MODEL_BYTES = 4 * 1024 * 1024;
     private static final Set<String> MODEL_KEYS = Set.of("name", "threshold");
+    private static final String PROFILE_SUFFIX = "-profile";
+    /** v2 (Madde 11): IF + site profili, birleşik skor. Meta'da scoreType yoksa v1 (yalnız IF, skor &lt; eşik). */
+    public static final String COMBINED = "combined-v1";
     private static final Pattern NAME = Pattern.compile("^[a-z0-9][a-z0-9-]{0,63}$");
     private static final Pattern EVENT_TYPE = Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
     // Java named group kuralı: harfle başlar, yalnız harf ve rakam
@@ -170,7 +173,9 @@ public final class RuleLoader {
                 sorted.put(p, content);
             }
         });
-        Map<String, byte[]> models = loadModels(sorted);
+        Map<String, byte[]> profiles = new TreeMap<>();
+        Map<String, String> scoreTypes = new TreeMap<>();
+        Map<String, byte[]> models = loadModels(sorted, profiles, scoreTypes);
 
         Map<String, CompiledParser> parsers = new LinkedHashMap<>();
         List<Map.Entry<String, String>> detectorFiles = new ArrayList<>();
@@ -191,13 +196,13 @@ public final class RuleLoader {
         List<CompiledDetector> detectors = new ArrayList<>();
         Set<String> detectorNames = new LinkedHashSet<>();
         for (Map.Entry<String, String> e : detectorFiles) {
-            CompiledDetector detector = compileDetector(e.getKey(), e.getValue(), parsers, models.keySet());
+            CompiledDetector detector = compileDetector(e.getKey(), e.getValue(), parsers, scoreTypes);
             if (!detectorNames.add(detector.name())) {
                 throw new RuleValidationException(e.getKey() + ": '" + detector.name() + "' adında başka bir detector ya da sanal yama var");
             }
             detectors.add(detector);
         }
-        return new RuleSet(parsers, detectors, version(sorted), models);
+        return new RuleSet(parsers, detectors, version(sorted), models, profiles);
     }
 
     // ---------------------------------------------------------------- parser
@@ -248,13 +253,21 @@ public final class RuleLoader {
      * models/&lt;ad&gt;.onnx + &lt;ad&gt;.json çiftlerini doğrular (Manager modeli ÇALIŞTIRMADAN): base64 çözülür, boyut
      * en fazla 4 MB, meta'daki sha256 dosyayla aynı, featureVersion engine'inkiyle (HttpFeatures.VERSION) aynı.
      */
-    private static Map<String, byte[]> loadModels(Map<String, String> files) {
+    private static Map<String, byte[]> loadModels(Map<String, String> files, Map<String, byte[]> profiles,
+                                                  Map<String, String> scoreTypes) {
         Map<String, byte[]> models = new TreeMap<>();
         for (Map.Entry<String, String> e : files.entrySet()) {
             Matcher m = MODEL_FILE.matcher(e.getKey());
             if (!m.matches()) continue;
             String name = m.group(1);
             String metaPath = MODELS_DIR + name + ".json";
+            if (m.group(2).equals("json") && name.endsWith(PROFILE_SUFFIX)) {
+                String owner = name.substring(0, name.length() - PROFILE_SUFFIX.length());
+                if (!files.containsKey(MODELS_DIR + owner + ".onnx")) {
+                    throw new RuleValidationException(e.getKey() + ": profilin modeli yok (" + owner + ".onnx)");
+                }
+                continue; // modelin meta'sıyla birlikte doğrulanır
+            }
             if (m.group(2).equals("json")) {
                 if (!files.containsKey(MODELS_DIR + name + ".onnx")) {
                     throw new RuleValidationException(e.getKey() + ": modelin kendisi yok (" + name + ".onnx)");
@@ -283,6 +296,29 @@ public final class RuleLoader {
             if (!sha.equals(meta.get("sha256"))) {
                 throw new RuleValidationException(metaPath + ": sha256 model dosyasıyla uyuşmuyor (dosya " + sha.substring(0, 12) + "…)");
             }
+            String scoreType = meta.get("scoreType") instanceof String st ? st : "iforest";
+            if (!scoreType.equals("iforest") && !scoreType.equals(COMBINED)) {
+                throw new RuleValidationException(metaPath + ": bilinmeyen scoreType '" + scoreType + "'");
+            }
+            if (scoreType.equals(COMBINED)) {
+                if (!(meta.get("profile") instanceof Map<?, ?> pm) || !(pm.get("sha256") instanceof String psha)) {
+                    throw new RuleValidationException(metaPath + ": " + COMBINED + " modelinde profile.sha256 zorunlu");
+                }
+                String ppath = MODELS_DIR + name + PROFILE_SUFFIX + ".json";
+                String pcontent = files.get(ppath);
+                if (pcontent == null) {
+                    throw new RuleValidationException(metaPath + ": site profili yok (" + ppath + ")");
+                }
+                byte[] pbytes = pcontent.getBytes(StandardCharsets.UTF_8);
+                if (pbytes.length > MAX_MODEL_BYTES) {
+                    throw new RuleValidationException(ppath + ": profil en fazla 4 MB olabilir: " + pbytes.length);
+                }
+                if (!sha256Hex(pbytes).equals(psha)) {
+                    throw new RuleValidationException(ppath + ": sha256 meta'dakiyle uyuşmuyor");
+                }
+                profiles.put(name, pbytes);
+            }
+            scoreTypes.put(name, scoreType);
             models.put(name, bytes);
         }
         return models;
@@ -297,7 +333,8 @@ public final class RuleLoader {
     }
 
     private static CompiledDetector compileDetector(String file, String content, Map<String, CompiledParser> parsers,
-                                                    Set<String> modelNames) {
+                                                    Map<String, String> modelTypes) {
+        Set<String> modelNames = modelTypes.keySet();
         Fields f = new Fields(file, loadYaml(file, content), DETECTOR_KEYS);
         String name = f.name();
 
@@ -340,7 +377,12 @@ public final class RuleLoader {
                         + ".onnx yok (var olanlar: " + modelNames + ")");
             }
             double threshold = m.decimal("threshold");
-            if (threshold < -1 || threshold > 1) {
+            if (COMBINED.equals(modelTypes.get(modelName))) {
+                // birleşik skor: z-skorlarının en büyüğü; anomali = skor > eşik
+                if (threshold <= 0 || threshold > 100) {
+                    throw new RuleValidationException(file + ": birleşik model için model.threshold 0 ile 100 arasında olmalı: " + threshold);
+                }
+            } else if (threshold < -1 || threshold > 1) {
                 throw new RuleValidationException(file + ": model.threshold -1 ile 1 arasında olmalı: " + threshold);
             }
             for (String p : parserNames) {

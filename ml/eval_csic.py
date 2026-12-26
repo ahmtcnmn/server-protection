@@ -28,7 +28,7 @@ SEED = 163
 DEV_RATIO = 0.30
 WORK = HERE / "data/eval"
 JAR = ROOT / "agent/target/agent-0.0.1-SNAPSHOT.jar"
-MODEL = HERE / "data/models/csic-iforest"
+MODELS = HERE / "data/models"
 
 
 def esc(s: str) -> str:
@@ -58,19 +58,20 @@ def build_split(split: str):
     return log, lab, sum(1 for r in out if r[3] == "attack"), len(out)
 
 
-def rules_dir(name: str, threshold=None) -> Path:
+def rules_dir(name: str, model=None, threshold=None) -> Path:
     d = WORK / name
     if d.exists():
         shutil.rmtree(d)
     shutil.copytree(ROOT / "rules", d, ignore=shutil.ignore_patterns("tests"))
-    if threshold is not None:
+    if model is not None:
         (d / "models").mkdir(exist_ok=True)
-        shutil.copy(MODEL.with_suffix(".onnx"), d / "models/csic-iforest.onnx")
-        shutil.copy(MODEL.with_suffix(".json"), d / "models/csic-iforest.json")
+        for f in MODELS.glob(f"{model}*"):
+            if f.name in (f"{model}.onnx", f"{model}.json", f"{model}-profile.json"):
+                shutil.copy(f, d / "models" / f.name)
         (d / "detectors/anomaly-eval.yaml").write_text(
             "name: anomaly-eval\ndescription: ölçüm (kovasız)\neventType: ANOMALY\nseverity: 3\n"
             "parsers: [nginx-access-body, nginx-access]\n"
-            f"model: {{ name: csic-iforest, threshold: {threshold!r} }}\n"
+            f"model: {{ name: {model}, threshold: {threshold!r} }}\n"
             "action: { mode: block, threshold: 1, window: 60s }\n", encoding="utf-8")
     return d
 
@@ -96,18 +97,21 @@ def row(name, r, total_attack, total):
 
 
 def main():
+    """Karşılaştırma: regex | regex + v1 (csic-iforest, eşik p1) | regex + v2 (csic-combo, birleşik skor; dev'de p99,5
+    ve p99,9, testte yalnız p99,9 = eğitimde seçilen). Kullanım: eval_csic.py dev | eval_csic.py test"""
     split = sys.argv[1] if len(sys.argv) > 1 else "dev"
     if not JAR.exists():
         sys.exit("Agent jar yok: cd agent && ./mvnw -q package -DskipTests")
-    meta = json.loads(MODEL.with_suffix(".json").read_text(encoding="utf-8"))
-    pct = meta["thresholdPercentiles"]
+    v1 = json.loads((MODELS / "csic-iforest.json").read_text(encoding="utf-8"))["thresholdPercentiles"]
+    v2 = json.loads((MODELS / "csic-combo.json").read_text(encoding="utf-8"))["thresholdPercentiles"]
     log, lab, n_attack, n = build_split(split)
-    print(f"CSIC {split}: {n} istek ({n_attack} saldırı, {n - n_attack} normal); ayrıştırılamayan satırlar raporda")
+    print(f"CSIC {split}: {n} istek ({n_attack} saldırı, {n - n_attack} normal)")
     base = row("regex (rules/)", replay(log, lab, rules_dir("regex")), n_attack, n)
-    keys = list(pct) if split == "dev" else [sys.argv[2]]
-    for k in keys:
-        r = replay(log, lab, rules_dir("ml-" + k, round(pct[k], 6)))
-        t = row(f"regex + ML (eşik {k}={pct[k]:+.4f})", r, n_attack, n)
+    runs = [("v1", "csic-iforest", "p1", v1["p1"])]
+    runs += [("v2", "csic-combo", k, v2[k]) for k in (("p99.5", "p99.9") if split == "dev" else ("p99.9",))]
+    for tag, model, k, thr in runs:
+        r = replay(log, lab, rules_dir(f"{tag}-{k}", model, round(thr, 6)))
+        t = row(f"regex + {tag} (eşik {k}={thr:+.4f})", r, n_attack, n)
         print(f"      ML'in kattığı: +{t['tp'] - base['tp']} saldırı (+{(t['tp'] - base['tp']) / n_attack:.1%} yakalama), "
               f"+{t['fp'] - base['fp']} yanlış alarm")
 

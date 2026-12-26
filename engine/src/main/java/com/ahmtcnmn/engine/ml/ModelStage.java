@@ -27,7 +27,10 @@ public final class ModelStage implements AutoCloseable {
 
     public static final String PATTERN = "model";
 
-    private final Map<String, OnnxModel> loaded = new HashMap<>();
+    /** Yüklü model ve (v2'de) site profili. */
+    private record Entry(OnnxModel model, SiteProfile profile) {}
+
+    private final Map<String, Entry> loaded = new HashMap<>();
     private String loadedVersion;
     private volatile String lastError;
 
@@ -36,34 +39,49 @@ public final class ModelStage implements AutoCloseable {
         for (CompiledDetector d : rules.detectors()) {
             ModelSpec spec = d.spec().model();
             if (spec == null || !d.appliesTo(line.parser())) continue;
-            Optional<OnnxModel> model = model(rules, spec.name());
-            if (model.isEmpty()) continue;
+            Optional<Entry> entry = model(rules, spec.name());
+            if (entry.isEmpty()) continue;
             String url = line.field("url");
             if (url == null) continue;
-            float score = model.get().score(HttpFeatures.of(line.field("method"), HttpFeatures.request(url, line.field("body"))));
-            if (score < spec.threshold()) {
+            String body = line.field("body");
+            float score = entry.get().model().score(HttpFeatures.of(line.field("method"), HttpFeatures.request(url, body)));
+            String matched = null;
+            SiteProfile profile = entry.get().profile();
+            if (profile != null) {
+                // v2: birleşik skor (z-skorlarının en büyüğü) > eşik; hangi sinyalin belirlediği de yazılır
+                SiteProfile.Score c = profile.combined(profile.signals(url, body, score));
+                if (c.value() > spec.threshold()) {
+                    matched = String.format(Locale.ROOT, "skor %.2f > %.2f (%s)", c.value(), spec.threshold(), c.signal());
+                }
+            } else if (score < spec.threshold()) {
+                matched = String.format(Locale.ROOT, "skor %.4f < %.4f", score, spec.threshold());
+            }
+            if (matched != null) {
                 if (out == null) out = new ArrayList<>(1);
-                out.add(new Detection(d.name(), d.spec().eventType(), d.spec().severity(), "url", PATTERN,
-                        String.format(Locale.ROOT, "skor %.4f < %.4f", score, spec.threshold())));
+                out.add(new Detection(d.name(), d.spec().eventType(), d.spec().severity(), "url", PATTERN, matched));
             }
         }
         return out == null ? List.of() : out;
     }
 
-    private synchronized Optional<OnnxModel> model(RuleSet rules, String name) {
+    private synchronized Optional<Entry> model(RuleSet rules, String name) {
         if (!rules.version().equals(loadedVersion)) {
             closeAll();
             loadedVersion = rules.version();
         }
-        OnnxModel m = loaded.get(name);
+        Entry m = loaded.get(name);
         if (m != null) return Optional.of(m);
         if (loaded.containsKey(name)) return Optional.empty(); // daha önce yüklenemedi
+        OnnxModel model = null;
         try {
-            m = OnnxModel.load(rules.model(name).orElseThrow(() -> new IllegalArgumentException("kural setinde yok")));
+            model = OnnxModel.load(rules.model(name).orElseThrow(() -> new IllegalArgumentException("kural setinde yok")));
+            SiteProfile profile = rules.profile(name).map(SiteProfile::parse).orElse(null);
+            m = new Entry(model, profile);
             loaded.put(name, m);
             lastError = null;
             return Optional.of(m);
         } catch (RuntimeException | LinkageError e) {
+            if (model != null) model.close();
             loaded.put(name, null);
             lastError = "model '" + name + "' yüklenemedi: " + e.getMessage();
             return Optional.empty();
@@ -77,7 +95,7 @@ public final class ModelStage implements AutoCloseable {
 
     private void closeAll() {
         loaded.values().forEach(m -> {
-            if (m != null) m.close();
+            if (m != null) m.model().close();
         });
         loaded.clear();
     }

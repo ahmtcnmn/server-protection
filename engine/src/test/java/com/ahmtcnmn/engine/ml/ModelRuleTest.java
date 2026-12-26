@@ -153,6 +153,54 @@ class ModelRuleTest {
         }
     }
 
+    // ---- v2: birleşik model (IF + site profili)
+
+    static Map<String, String> comboFiles(String threshold) throws Exception {
+        Map<String, String> f = new HashMap<>();
+        f.put("parsers/nginx-access.yaml", NGINX);
+        f.put("models/test-combo.onnx", Base64.getEncoder().encodeToString(
+                ModelRuleTest.class.getResourceAsStream("/ml/test-combo.onnx").readAllBytes()));
+        f.put("models/test-combo.json", new String(ModelRuleTest.class.getResourceAsStream("/ml/test-combo.json").readAllBytes(), StandardCharsets.UTF_8));
+        f.put("models/test-combo-profile.json", new String(
+                ModelRuleTest.class.getResourceAsStream("/ml/test-combo-profile.json").readAllBytes(), StandardCharsets.UTF_8));
+        f.put("detectors/anomaly-test.yaml", detector(threshold).replace("test-iforest", "test-combo"));
+        return f;
+    }
+
+    @Test
+    void combinedModelNeedsValidProfile() throws Exception {
+        RuleSet r = RuleLoader.fromFiles(comboFiles("2.5"));
+        assertTrue(r.profile("test-combo").isPresent());
+        assertFalse(r.profile("test-iforest").isPresent());
+
+        Map<String, String> f = comboFiles("2.5");
+        f.remove("models/test-combo-profile.json");
+        assertTrue(error(f).contains("site profili yok"));
+
+        f = comboFiles("2.5");
+        f.put("models/test-combo-profile.json", f.get("models/test-combo-profile.json").replace("\"version\":1", "\"version\":1 "));
+        assertTrue(error(f).contains("sha256 meta'dakiyle uyuşmuyor"));
+
+        f = comboFiles("2.5");
+        f.put("models/orphan-profile.json", "{}");
+        assertTrue(error(f).contains("profilin modeli yok"));
+
+        assertTrue(error(comboFiles("-0.1")).contains("birleşik model için model.threshold 0 ile 100"), "v1 eşiği v2'de geçersiz");
+    }
+
+    @Test
+    void modelStageUsesCombinedScore() throws Exception {
+        try (ModelStage stage = new ModelStage()) {
+            RuleSet low = RuleLoader.fromFiles(comboFiles("0.0001"));
+            List<Detection> d = stage.apply(low, parse(low, "/x?a=%27%22%3C%3E" + "z".repeat(200)));
+            assertEquals(1, d.size(), "çok garip istek düşük eşikte anomali");
+            assertTrue(d.get(0).matched().matches("skor \\d+\\.\\d{2} > 0\\.00 \\((iforest|ngram_mean|ngram_unseen|length)\\)"), d.get(0).matched());
+            RuleSet high = RuleLoader.fromFiles(comboFiles("100"));
+            assertTrue(stage.apply(high, parse(high, "/x?a=1")).isEmpty());
+            assertEquals(null, stage.lastError());
+        }
+    }
+
     @Test
     void brokenModelDoesNotCrashStage() throws Exception {
         Map<String, String> f = files("1");

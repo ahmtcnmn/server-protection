@@ -1,0 +1,21 @@
+# Kullanıcı adı '-' ile giriş denemesi (Madde 18a, 2026-12-26).
+# Saldırgan Basic Auth kullanıcı adı olarak '-' gönderirse log'da 'kullanıcı yok' ile aynı görünür ve login-bruteforce
+# onu saymaz. Bu kural kullanıcı adı boş/'-' olan 401'leri yalnız giriş yollarında, daha yüksek eşikle sayar:
+# gerçek ziyaretçi oturum başına bir kez (kutu açılmadan önce) parolasız 401 alır; 10 dakikada 10 tane almaz.
+# Yol koşulu şart: API'ler süresi dolmuş oturumda parolasız 401 döner (api sitesinde /api/dashboard), onlar sayılmaz.
+# Yollar Madde 18'in WordPress şablonu; admin-ajax.php sitenin açık kısmı da kullandığı için korunmaz ve sayılmaz.
+name: login-probe-anon
+description: Giriş yolunda kullanıcı adsız (ya da '-') art arda 401
+eventType: LOGIN_BRUTEFORCE
+severity: 3
+parsers: [nginx-access-body, nginx-access]
+maxLength: 8192
+conditions:
+  - field: status
+    patterns: ['^401$']
+  - field: user
+    patterns: ['^(-)?$']
+  - field: url
+    patterns: ['(?i)^/(wp-login\.php|wp-admin(/|$|\?))']
+    exclude: ['(?i)^/wp-admin/admin-ajax\.php($|\?)']
+action: { mode: block, threshold: 10, window: 10m }

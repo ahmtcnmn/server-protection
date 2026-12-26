@@ -2,7 +2,11 @@
 #   $remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent"
 # url boşluk içerebilir (curl yerine elle gönderilen "GET /a b HTTP/1.1"); nginx $request'teki " karakterini \x22 yazar.
 # Geçersiz istek satırları (ör. TLS el sıkışmasının düz HTTP portuna gelmesi: "\x16\x03...") bu parser'a uymaz.
+# user: $remote_user istekteki Authorization: Basic başlığından gelir (sitede Basic Auth olmasa da) ve saldırgan seçer;
+# nginx boşluk ve köşeli parantezi kaçışlamaz. \S+ ile 'a b' kullanıcı adı satırı hiçbir parser'a uydurmuyor, isteği
+# (SQLi dahil) Agent'a görünmez yapıyordu (2026-12-26). Kullanıcı adı ilk ' [<zaman>] "' dizisine kadar alınır; '"' her
+# zaman kaçışlı yazıldığı için kullanıcı adı bu diziyi taklit edemez.
 name: nginx-access
 description: nginx/apache combined access log
-regex: '^(?<sourceIp>\S+) \S+ (?<user>\S+) \[(?<time>[^\]]+)\] "(?<method>[A-Z]+) (?<url>[^"]*?)(?: (?<protocol>HTTP/[\d.]+))?" (?<status>\d{3}) (?<bytes>\S+)(?: "(?<referer>[^"]*)" "(?<userAgent>[^"]*)")?'
+regex: '^(?<sourceIp>\S+) \S+ (?<user>.*?) \[(?<time>\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4})\] "(?<method>[A-Z]+) (?<url>[^"]*?)(?: (?<protocol>HTTP/[\d.]+))?" (?<status>\d{3}) (?<bytes>\S+)(?: "(?<referer>[^"]*)" "(?<userAgent>[^"]*)")?'
 timeFormat: "dd/MMM/yyyy:HH:mm:ss Z"

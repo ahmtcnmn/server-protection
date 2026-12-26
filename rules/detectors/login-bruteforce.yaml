@@ -1,0 +1,23 @@
+# Basic Auth parola denemesi (Madde 18a, 2026-12-26).
+# nginx Basic Auth yanlış parolada 401 yazar ve gönderilen kullanıcı adını $remote_user'a (log'da user) koyar.
+# Tarayıcının kutudan önceki parolasız ilk isteği de 401 alır ama user '-' olur: o sayılmaz (login-probe-anon'a bakın).
+# Yol koşulu yok: kullanıcı adı dolu 401 yalnız Basic Auth'ta oluşur (WordPress uygulama parolasıyla REST API denemesi
+# de buna dahildir ve o da parola denemesidir). Panelden yönetilen yollar Madde 18c ile gelir.
+# Eşik 10 dakikada 3 (kullanıcı kararı, 2026-12-25). Lab log'unda sahibin kendisi 72 sn'de 5 yanlış deneme yapmış
+# (kullanıcı adını unutma); 3 ile o da banlanır → panelden Unblock. Kısmi güven (18b) doğru girişten sonra devreye girer.
+# Yol muafiyeti YOK (favicon dahil): site tamamen korunuyorsa saldırgan parolayı /favicon.ico üzerinden dener (doğruda
+# 200, yanlışta 401); muaf tutmak sayılmayan bir deneme kanalı açardı (güvenlik incelemesi, 2026-12-26). Tarayıcının aynı
+# yanlış parolayla favicon istemesi bir denemeyi iki sayabilir; lab log'unda her deneme tek satır görüldü.
+name: login-bruteforce
+description: Basic Auth'ta yanlış kullanıcı adı/parola denemesi (401, kullanıcı adı dolu)
+eventType: LOGIN_BRUTEFORCE
+severity: 4
+parsers: [nginx-access-body, nginx-access]
+maxLength: 8192
+conditions:
+  - field: status
+    patterns: ['^401$']
+  - field: user
+    patterns: ['^.']
+    exclude: ['^-$']
+action: { mode: block, threshold: 3, window: 10m }

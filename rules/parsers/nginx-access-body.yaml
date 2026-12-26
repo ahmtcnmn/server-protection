@@ -10,7 +10,11 @@
 # $request_body yalnız gövde belleğe okunduğunda dolar (proxy_pass/fastcgi_pass ve client_body_buffer_size altında);
 # aksi halde boş gelir. Dosya yüklemeleri (multipart) "-" yazılır. Agent'ta bu parser nginx-access'ten önce denenir.
 # Alanlar geri izlemesiz (possessive) yazıldı: (a|b)* biçimi 4 KB'lık satırda yığını taşırıyordu.
+# user: $remote_user istekteki Authorization: Basic başlığından gelir (sitede Basic Auth olmasa da) ve saldırgan seçer;
+# nginx boşluk ve köşeli parantezi kaçışlamaz. \S+ ile 'a b' kullanıcı adı satırı hiçbir parser'a uydurmuyor, isteği
+# (SQLi dahil) Agent'a görünmez yapıyordu (2026-12-26). Kullanıcı adı ilk ' [<zaman>] "' dizisine kadar alınır; '"' her
+# zaman kaçışlı yazıldığı için kullanıcı adı bu diziyi taklit edemez.
 name: nginx-access-body
 description: nginx combined access log + istek gövdesi (escape=json)
-regex: '^(?<sourceIp>\S+) \S+ (?<user>\S*) \[(?<time>[^\]]+)\] "(?<method>[A-Z]+) (?<url>(?:[^"\\ ]++|\\.| (?!HTTP/[\d.]+"))*+)(?: (?<protocol>HTTP/[\d.]+))?" (?<status>\d{3}) (?<bytes>\S+) "(?<referer>(?:[^"\\]++|\\.)*+)" "(?<userAgent>(?:[^"\\]++|\\.)*+)" "(?<body>(?:[^"\\]++|\\.)*+)"$'
+regex: '^(?<sourceIp>\S+) \S+ (?<user>.*?) \[(?<time>\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4})\] "(?<method>[A-Z]+) (?<url>(?:[^"\\ ]++|\\.| (?!HTTP/[\d.]+"))*+)(?: (?<protocol>HTTP/[\d.]+))?" (?<status>\d{3}) (?<bytes>\S+) "(?<referer>(?:[^"\\]++|\\.)*+)" "(?<userAgent>(?:[^"\\]++|\\.)*+)" "(?<body>(?:[^"\\]++|\\.)*+)"$'
 timeFormat: "dd/MMM/yyyy:HH:mm:ss Z"

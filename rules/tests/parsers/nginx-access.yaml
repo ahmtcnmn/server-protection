@@ -47,3 +47,17 @@ cases:
   - name: Başka formatta satır
     line: '2026/11/03 14:00:00 [error] 1234#0: *5 open() "/www/x" failed (2: No such file or directory)'
     parsed: false
+
+  - name: Basic Auth kullanıcı adı boşluk içerir (saldırgan seçer; satır kör kalmamalı)
+    line: '203.0.113.7 - a b [26/Dec/2026:10:00:00 +0000] "GET /wp-login.php?id=1 UNION SELECT 1 HTTP/1.1" 401 188 "-" "curl"'
+    fields:
+      user: a b
+      url: /wp-login.php?id=1 UNION SELECT 1
+      status: "401"
+
+  - name: Kullanıcı adı köşeli parantez ve sahte zaman içerir (gerçek zaman alanı seçilir)
+    line: '203.0.113.7 - x [01/Jan/2020:00:00:00 +0000] y [26/Dec/2026:10:00:00 +0000] "GET /wp-admin/ HTTP/1.1" 401 188 "-" "curl"'
+    fields:
+      user: x [01/Jan/2020:00:00:00 +0000] y
+      url: /wp-admin/
+    time: 2026-12-26T10:00:00Z

@@ -47,3 +47,11 @@ cases:
   - name: Gövde alanı olmayan combined satır bu parser'a uymaz (nginx-access'e düşer)
     line: '1.2.3.4 - - [14/Dec/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 5 "-" "curl"'
     parsed: false
+
+  - name: Basic Auth kullanıcı adı boşluk içerir (escape=json boşluğu kaçışlamaz)
+    line: '203.0.113.7 - a b [26/Dec/2026:10:00:00 +0000] "POST /wp-login.php HTTP/2.0" 401 188 "" "curl" "log=admin"'
+    fields:
+      user: a b
+      url: /wp-login.php
+      status: "401"
+      body: log=admin

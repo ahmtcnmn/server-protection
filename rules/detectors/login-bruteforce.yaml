@@ -20,4 +20,5 @@ conditions:
   - field: user
     patterns: ['^.']
     exclude: ['^-$']
-action: { mode: block, threshold: 3, window: 10m }
+# skipTrusted: doğru giriş yapmış ya da panelden süreli güvenilen (kısmi güvenilir) IP'yi bu kural banlamaz (Madde 18b).
+action: { mode: block, threshold: 3, window: 10m, skipTrusted: true }

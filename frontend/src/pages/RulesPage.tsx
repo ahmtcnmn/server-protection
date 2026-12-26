@@ -41,6 +41,14 @@ function DetectorRow({ d }: { d: RuleDetector }) {
                 ML · {d.model.name}
               </span>
             )}
+            {d.action?.skipTrusted && (
+              <span
+                title="Kısmi güvenilir IP'ler (doğru giriş ya da panelden süreli güven) bu kuralla banlanmaz"
+                className="px-1.5 py-0.5 rounded-sm border font-label-caps text-[10px] bg-info/15 text-info border-info/30"
+              >
+                SKIP TRUSTED
+              </span>
+            )}
             {d.bucket && (
               <span
                 title={`Kova: ${d.bucket.capacity} kapasite, ${formatWindow(d.bucket.leakspeed)} sızma${d.bucket.distinct ? `, farklı ${d.bucket.distinct}` : ''}`}

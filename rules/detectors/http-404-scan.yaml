@@ -28,4 +28,5 @@ conditions:
   - field: status
     patterns: ['^404$']
 bucket: { capacity: 15, leakspeed: 10s, distinct: url, blackhole: 5m }
-action: { mode: simulate, threshold: 1, window: 60s }
+# skipTrusted: doğru giriş yapmış ya da panelden süreli güvenilen (kısmi güvenilir) IP'yi bu kural banlamaz (Madde 18b).
+action: { mode: simulate, threshold: 1, window: 60s, skipTrusted: true }

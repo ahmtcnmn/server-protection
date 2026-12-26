@@ -13,7 +13,8 @@ parsers: [nginx-access-body, nginx-access]
 field: url
 transforms: [urlDecode, urlDecode]
 maxLength: 4096
-action: { mode: block, threshold: 2, window: 5m }
+# skipTrusted: doğru giriş yapmış ya da panelden süreli güvenilen (kısmi güvenilir) IP'yi bu kural banlamaz (Madde 18b).
+action: { mode: block, threshold: 2, window: 5m, skipTrusted: true }
 patterns:
   # Ortam dosyaları: /.env, /.env.production, /api/.env
   - '(?i)(^|/)\.env(\.[a-z0-9_-]+)?($|[?#/])'

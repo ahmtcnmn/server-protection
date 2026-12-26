@@ -96,7 +96,7 @@ public final class RuleLoader {
     private static final Set<String> META_KEYS = Set.of("cve", "source", "createdBy", "approvedBy", "createdAt");
     private static final int MAX_CONDITIONS = 8;
     private static final Pattern CVE = Pattern.compile("^CVE-\\d{4}-\\d{4,7}$");
-    private static final Set<String> ACTION_KEYS = Set.of("mode", "threshold", "window");
+    private static final Set<String> ACTION_KEYS = Set.of("mode", "threshold", "window", "skipTrusted");
     // window: sayı + birim (s, m, h), ör. 60s, 5m
     private static final Pattern WINDOW = Pattern.compile("^([1-9][0-9]{0,4})([smh])$");
     private static final Duration MAX_WINDOW = Duration.ofHours(24);
@@ -472,6 +472,9 @@ public final class RuleLoader {
 
         boolean virtualPatch = file.startsWith(VIRTUAL_PATCHES_DIR);
         if (virtualPatch) {
+            if (action.skipTrusted()) {
+                throw new RuleValidationException(file + ": sanal yamada action.skipTrusted yazılamaz (kesin saldırı, güvenilir IP de banlanır)");
+            }
             if (appliesTo.isEmpty()) {
                 throw new RuleValidationException(file + ": sanal yamada appliesTo zorunlu (hangi yazılımın hangi sürümleri için)");
             }
@@ -617,7 +620,7 @@ public final class RuleLoader {
         if (window.compareTo(MAX_WINDOW) > 0) {
             throw new RuleValidationException(file + ": action.window en fazla 24 saat olabilir: " + windowSource);
         }
-        return new ActionSpec(mode, threshold, window);
+        return new ActionSpec(mode, threshold, window, a.bool("skipTrusted", false));
     }
 
     // ---------------------------------------------------------------- yardımcılar
@@ -712,6 +715,15 @@ public final class RuleLoader {
                 throw new RuleValidationException(file + ": '" + key + "' metin olmalı");
             }
             return s.isBlank() ? null : s;
+        }
+
+        boolean bool(String key, boolean defaultValue) {
+            Object v = map.get(key);
+            if (v == null) return defaultValue;
+            if (!(v instanceof Boolean b)) {
+                throw new RuleValidationException(file + ": '" + key + "' true ya da false olmalı");
+            }
+            return b;
         }
 
         double decimal(String key) {

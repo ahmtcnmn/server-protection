@@ -1,6 +1,7 @@
 package com.ahmtcnmn.engine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -155,6 +156,18 @@ class RuleLoaderTest {
         rules = RuleLoader.fromFiles(Map.of("parsers/nginx-access.yaml", TestRules.NGINX,
                 "detectors/d.yaml", detectorWithAction("action: { mode: simulate, threshold: 2, window: 60s }\n")));
         assertEquals(new ActionSpec(Mode.SIMULATE, 2, Duration.ofSeconds(60)), rules.detectors().get(0).spec().action());
+        assertFalse(rules.detectors().get(0).spec().action().skipTrusted(), "varsayılan: güvenilir IP de banlanır");
+
+        rules = RuleLoader.fromFiles(Map.of("parsers/nginx-access.yaml", TestRules.NGINX,
+                "detectors/d.yaml", detectorWithAction("action: { mode: block, threshold: 3, window: 10m, skipTrusted: true }\n")));
+        assertEquals(new ActionSpec(Mode.BLOCK, 3, Duration.ofMinutes(10), true), rules.detectors().get(0).spec().action());
+    }
+
+    @Test
+    void skipTrustedMustBeBoolean() {
+        assertTrue(errorWhen(f -> f.put("detectors/bad.yaml",
+                detectorWithAction("action: { mode: block, threshold: 1, window: 60s, skipTrusted: yes please }\n")))
+                .contains("true ya da false"));
     }
 
     @Test
@@ -371,6 +384,15 @@ class RuleLoaderTest {
                 .contains("cve ya da source"));
         // source tek başına yeter
         withPatch("meta: { source: 'https://example.org/a' }\n" + APPLIES_TO + "patterns: [x]");
+    }
+
+    @Test
+    void virtualPatchCannotSkipTrusted() {
+        Map<String, String> files = TestRules.files();
+        files.put("virtual-patches/cve-2026-12345.yaml", detector(PATCH_META + APPLIES_TO + "patterns: [x]")
+                .replace("name: d", "name: cve-2026-12345").replace(ACTION, "action: { mode: block, threshold: 1, window: 60s, skipTrusted: true }\n"));
+        assertTrue(assertThrows(RuleValidationException.class, () -> RuleLoader.fromFiles(files)).getMessage()
+                .contains("sanal yamada action.skipTrusted yazılamaz"));
     }
 
     @Test

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { deleteAllowlistEntry, listAllowlist } from '../api/allowlist';
 import { errorMessage } from '../api/client';
 import { AllowlistDialog } from '../components/AllowlistDialog';
+import { TrustedIpsSection } from '../components/TrustedIpsSection';
 import { usePolling } from '../hooks/usePolling';
 import type { AllowlistCreated, AllowlistEntry } from '../types';
 
@@ -109,6 +110,8 @@ export function AllowlistPage() {
           </table>
         )}
       </div>
+
+      <TrustedIpsSection />
 
       {dialogOpen && <AllowlistDialog onClose={() => setDialogOpen(false)} onCreated={onCreated} />}
     </div>

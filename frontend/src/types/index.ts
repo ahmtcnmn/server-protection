@@ -140,6 +140,17 @@ export interface AllowlistEntry {
   builtIn: boolean;
 }
 
+// Madde 18b: kısmi güvenilir IP (yalnız skipTrusted kurallardan muaf; SQLi, scan-rce, sanal yama yine banlar)
+export interface TrustedIp {
+  id: number;
+  ip: string;
+  source: 'MANUAL' | 'LOGIN';
+  reason: string | null;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface AllowlistCreated {
   entry: AllowlistEntry;
   revokedDecisions: number;
@@ -274,7 +285,8 @@ export interface RuleDetector {
   parsers: string[];
   conditions: RuleCondition[];
   maxLength: number;
-  action: { mode: string; threshold: number; window: string | number } | null;
+  // skipTrusted (Madde 18b): kısmi güvenilir IP'yi bu kural banlamaz
+  action: { mode: string; threshold: number; window: string | number; skipTrusted?: boolean } | null;
   meta: { cve: string[]; source: string | null; createdBy: string | null; approvedBy: string | null; createdAt: string | number[] | null } | null;
   virtualPatch: boolean;
   appliesTo: { ecosystem: string; name: string; versionRange: string }[];

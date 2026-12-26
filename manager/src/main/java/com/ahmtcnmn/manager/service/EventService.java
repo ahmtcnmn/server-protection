@@ -39,6 +39,8 @@ public class EventService {
 
     private final RuleService ruleService;
 
+    private final TrustedIpCache trustedIpCache;
+
     // Kural eşiği sayacı (bellekte; Manager yeniden başlayınca sayımlar sıfırlanır, alert ve kararlar DB'de kalır)
     private final ThresholdCounter thresholdCounter = new ThresholdCounter();
 
@@ -132,8 +134,17 @@ public class EventService {
     public void checkThreatThreshold(Events savedEvent) {
         ActionSpec action = ruleService.action(savedEvent.getRule()).orElse(null);
         thresholdCounter.record(savedEvent.getRule(), savedEvent.getSourceIp(), action, savedEvent.getTimestamp())
-                // Whitelist, mükerrer ban ve süre kontrolü DecisionService'te
-                .ifPresent(hit -> decisionService.raiseScenario("rule:" + hit.rule(), savedEvent.getAgent(), hit.ip(),
-                        hit.rule(), hit.windowStart(), hit.count(), hit.simulated() || simulationGlobal));
+                .ifPresent(hit -> {
+                    // Kısmi güven (Madde 18b): yalnız skipTrusted işaretli (yumuşak) kurallar güvenilir IP'yi banlamaz.
+                    // Olay kayıtlı kalır; alert ve karar açılmaz.
+                    if (action != null && action.skipTrusted() && trustedIpCache.isTrusted(hit.ip(), savedEvent.getTimestamp())) {
+                        ColorLogger.info("IP " + hit.ip() + " kısmi güvenilir, " + hit.rule() + " kuralı karar üretmedi ("
+                                + hit.count() + " olay)");
+                        return;
+                    }
+                    // Whitelist, mükerrer ban ve süre kontrolü DecisionService'te
+                    decisionService.raiseScenario("rule:" + hit.rule(), savedEvent.getAgent(), hit.ip(),
+                            hit.rule(), hit.windowStart(), hit.count(), hit.simulated() || simulationGlobal);
+                });
     }
 }

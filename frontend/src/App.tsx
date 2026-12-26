@@ -8,6 +8,7 @@ import { EventsListPage } from './pages/EventsListPage';
 import { DecisionsPage } from './pages/DecisionsPage';
 import { SimulationPage } from './pages/SimulationPage';
 import { AllowlistPage } from './pages/AllowlistPage';
+import { LoginProtectionPage } from './pages/LoginProtectionPage';
 import { VulnerabilitiesPage } from './pages/VulnerabilitiesPage';
 import { VirtualPatchesPage } from './pages/VirtualPatchesPage';
 import { SoftwarePage } from './pages/SoftwarePage';
@@ -31,6 +32,7 @@ function App() {
           <Route path="/blocks" element={<DecisionsPage />} />
           <Route path="/simulation" element={<SimulationPage />} />
           <Route path="/allowlist" element={<AllowlistPage />} />
+          <Route path="/login-protection" element={<LoginProtectionPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

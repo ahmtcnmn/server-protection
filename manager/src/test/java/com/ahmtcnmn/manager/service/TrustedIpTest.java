@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -19,6 +21,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -32,6 +35,7 @@ import com.ahmtcnmn.manager.model.Events;
 import com.ahmtcnmn.manager.model.TrustedIp;
 import com.ahmtcnmn.manager.repository.EventsRepository;
 import com.ahmtcnmn.manager.repository.TrustedIpRepository;
+import com.ahmtcnmn.manager.service.LoginProtection.LoginSettingsCache;
 import com.ahmtcnmn.manager.service.Rules.RuleService;
 
 /** Madde 18b kısmi güven: yalnız skipTrusted kurallar güvenilir IP'yi banlamaz (Spring ve veritabanı olmadan). */
@@ -43,11 +47,18 @@ class TrustedIpTest {
     @Mock RuleService ruleService;
     @Mock TrustedIpCache trustedIpCache;
     @Mock TrustedIpRepository trustedIpRepository;
+    @Mock LoginSettingsCache loginSettings;
 
     @InjectMocks EventService eventService;
 
     private static final ActionSpec SOFT = new ActionSpec(Mode.BLOCK, 3, Duration.ofMinutes(10), true);
     private static final ActionSpec STRONG = new ActionSpec(Mode.BLOCK, 1, Duration.ofSeconds(60));
+
+    @BeforeEach
+    void ruleThresholds() {
+        // deneme hakkı ayarı bu testin konusu değil: kuralın kendi eşiği
+        lenient().when(loginSettings.thresholdFor(anyString(), anyInt())).thenAnswer(inv -> inv.getArgument(1));
+    }
 
     private void events(String rule, String ip, int n) {
         Instant t = Instant.parse("2026-12-26T20:00:00Z");

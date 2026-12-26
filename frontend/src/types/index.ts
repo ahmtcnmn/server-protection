@@ -151,6 +151,23 @@ export interface TrustedIp {
   expiresAt: string;
 }
 
+// Madde 18c: giriş koruması (Basic Auth) sitesi; parola hash'i yanıtta yoktur
+export interface LoginSite {
+  id: number;
+  agentId: number;
+  agentHostname: string;
+  serverName: string;
+  enabled: boolean;
+  wordpressTemplate: boolean;
+  extraPaths: string[];
+  protectedPaths: string[];
+  rememberDays: number;
+  users: { id: number; username: string; createdAt: string; passwordChangedAt: string }[];
+  fixedIps: { id: number; value: string; reason: string | null; createdAt: string }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AllowlistCreated {
   entry: AllowlistEntry;
   revokedDecisions: number;

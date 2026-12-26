@@ -9,5 +9,6 @@ export const navItems = [
   { to: '/blocks', label: 'Blocks', icon: 'block' },
   { to: '/simulation', label: 'Simulation', icon: 'science' },
   { to: '/allowlist', label: 'Allowlist', icon: 'verified_user' },
+  { to: '/login-protection', label: 'Login Protection', icon: 'lock' },
   { to: '/rules', label: 'Rules', icon: 'rule' },
 ];

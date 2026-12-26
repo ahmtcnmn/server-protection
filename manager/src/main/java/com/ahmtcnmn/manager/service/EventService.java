@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import com.ahmtcnmn.engine.scenario.ThresholdCounter;
 import com.ahmtcnmn.engine.spec.ActionSpec;
 import com.ahmtcnmn.manager.Libs.ColorLogger;
+import com.ahmtcnmn.manager.Libs.LogMasking;
 import com.ahmtcnmn.manager.Search.EventSearch;
 import com.ahmtcnmn.manager.common.exception.MessageType;
 import com.ahmtcnmn.manager.common.exceptionController.AgentNotFoundException;
@@ -24,6 +25,7 @@ import com.ahmtcnmn.manager.dto.Event.DtoEventResponse;
 import com.ahmtcnmn.manager.model.Agent;
 import com.ahmtcnmn.manager.model.Events;
 import com.ahmtcnmn.manager.repository.EventsRepository;
+import com.ahmtcnmn.manager.service.LoginProtection.LoginSettingsCache;
 import com.ahmtcnmn.manager.service.Rules.RuleService;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,6 +42,8 @@ public class EventService {
     private final RuleService ruleService;
 
     private final TrustedIpCache trustedIpCache;
+
+    private final LoginSettingsCache loginSettings;
 
     // Kural eşiği sayacı (bellekte; Manager yeniden başlayınca sayımlar sıfırlanır, alert ve kararlar DB'de kalır)
     private final ThresholdCounter thresholdCounter = new ThresholdCounter();
@@ -75,13 +79,14 @@ public class EventService {
         event.setAgent(agent);                          
         event.setEventType(eventRequest.eventType());   
         event.setSeverity(eventRequest.severity());
-        event.setRawData(eventRequest.rawData());
+        // Basic Auth kullanıcı adı maskelenir (Madde 18c): denenen ad saldırganın metnidir, bazen yanlışlıkla parola
+        event.setRawData(LogMasking.maskRawLine(eventRequest.rawData()));
         event.setSourceIp(eventRequest.sourceIp());
         event.setRule(eventRequest.rule());
         event.setMatchField(eventRequest.matchField());
         event.setMatched(eventRequest.matched());
         event.setParser(eventRequest.parser());
-        event.setFields(limitFields(eventRequest.fields()));
+        event.setFields(maskUser(limitFields(eventRequest.fields())));
         event.setObservedAt(eventRequest.observedAt());
         event.setQueued(Boolean.TRUE.equals(eventRequest.queued()));
         event.setTimestamp(Instant.now());              
@@ -111,6 +116,13 @@ public class EventService {
         return result;
     }
 
+    private static Map<String, String> maskUser(Map<String, String> fields) {
+        if (fields != null && fields.containsKey("user")) {
+            fields.put("user", LogMasking.maskUser(fields.get("user")));
+        }
+        return fields;
+    }
+
     public Page<DtoEventResponse> listEvents(
                                             Long agentId, String type, Integer severityMin,
                                             Integer severityMax, Instant from, Instant to,
@@ -132,7 +144,10 @@ public class EventService {
      * canlı ile Replay aynı kararı verir. Kuyruktan gelen event'ler buraya hiç gelmez, sayıma da girmez.
      */
     public void checkThreatThreshold(Events savedEvent) {
-        ActionSpec action = ruleService.action(savedEvent.getRule()).orElse(null);
+        ActionSpec ruleAction = ruleService.action(savedEvent.getRule()).orElse(null);
+        // login-bruteforce'un eşiği panelden ayarlanan global deneme hakkıdır (Madde 18c); pencere kuralın kendi window'u
+        ActionSpec action = ruleAction == null ? null : new ActionSpec(ruleAction.mode(),
+                loginSettings.thresholdFor(savedEvent.getRule(), ruleAction.threshold()), ruleAction.window(), ruleAction.skipTrusted());
         thresholdCounter.record(savedEvent.getRule(), savedEvent.getSourceIp(), action, savedEvent.getTimestamp())
                 .ifPresent(hit -> {
                     // Kısmi güven (Madde 18b): yalnız skipTrusted işaretli (yumuşak) kurallar güvenilir IP'yi banlamaz.

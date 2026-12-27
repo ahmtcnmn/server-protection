@@ -85,7 +85,7 @@ public class TrustedIpService {
     }
 
     /** Yalnız tek IP: aralığa (CIDR) kısmi güven verilmez, CGNAT'ta tüm aralık güvenilmiş olurdu. */
-    static String validateSingleIp(String value) {
+    public static String validateSingleIp(String value) {
         String ip;
         try {
             ip = IpValues.validate(value);

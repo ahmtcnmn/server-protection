@@ -166,6 +166,9 @@ export interface LoginSite {
   fixedIps: { id: number; value: string; reason: string | null; createdAt: string }[];
   createdAt: string;
   updatedAt: string;
+  // Madde 18d: Agent'taki durum
+  applyState: 'UNKNOWN' | 'PENDING' | 'APPLIED' | 'NO_INCLUDE' | 'ERROR';
+  applyMessage: string | null;
 }
 
 export interface AllowlistCreated {

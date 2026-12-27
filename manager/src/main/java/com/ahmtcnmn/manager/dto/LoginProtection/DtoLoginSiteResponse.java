@@ -17,7 +17,10 @@ public record DtoLoginSiteResponse(
     List<User> users,
     List<FixedIp> fixedIps,
     Instant createdAt,
-    Instant updatedAt
+    Instant updatedAt,
+    // Agent'taki durum (Madde 18d): UNKNOWN, PENDING, APPLIED, NO_INCLUDE, ERROR
+    String applyState,
+    String applyMessage
 ) {
     public record User(Long id, String username, Instant createdAt, Instant passwordChangedAt) {}
 

@@ -128,6 +128,21 @@ class LoginProtectionTest {
         assertEquals(List.of("/phpmyadmin/", "/wp-login.php"), LoginProtectionService.protectedPaths(s));
     }
 
+    @Test
+    void agentConfigVersionIsDeterministic() {
+        var site = new com.ahmtcnmn.manager.dto.LoginProtection.DtoAgentLoginConfig.Site("lab.example.com", true,
+                List.of("/wp-login.php"), List.of(new com.ahmtcnmn.manager.dto.LoginProtection.DtoAgentLoginConfig.User("admin", "$6$a$b")),
+                List.of("198.51.100.7"), 1);
+        String v = LoginProtectionService.version(List.of(site));
+        assertEquals(64, v.length());
+        assertEquals(v, LoginProtectionService.version(List.of(site)));
+        var changed = new com.ahmtcnmn.manager.dto.LoginProtection.DtoAgentLoginConfig.Site("lab.example.com", true,
+                List.of("/wp-login.php"), List.of(new com.ahmtcnmn.manager.dto.LoginProtection.DtoAgentLoginConfig.User("admin", "$6$a$c")),
+                List.of("198.51.100.7"), 1);
+        assertNotEquals(v, LoginProtectionService.version(List.of(changed)), "parola değişince sürüm değişir (Agent yeniden yazar)");
+        assertNotEquals(v, LoginProtectionService.version(List.of()));
+    }
+
     // ---------------------------------------------------------------- maskeleme
 
     @Test

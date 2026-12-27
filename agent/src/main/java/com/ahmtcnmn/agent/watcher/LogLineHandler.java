@@ -36,6 +36,7 @@ public class LogLineHandler {
     private final RuleService ruleService;
     private final List<Detector> detectors;
     private final HeartbeatTask heartbeatTask;
+    private final com.ahmtcnmn.agent.loginprotection.LoginProtectionService loginProtection;
 
     // Kova durumu bellekte (Agent yeniden başlarsa sıfırlanır; en fazla bir kova dolumu kadar sayım kaybolur)
     private final BucketStage bucketStage = new BucketStage();
@@ -55,6 +56,8 @@ public class LogLineHandler {
         if (parsed == null) {
             return;
         }
+        // Giriş koruması (Madde 18d): korunan yolda doğru giriş → Manager'a bildir (kısmi güven)
+        loginProtection.onLine(source, parsed);
         List<Detection> found = new ArrayList<>();
         for (Detector detector : detectors) {
             found.addAll(detector.detect(parsed));
@@ -68,7 +71,7 @@ public class LogLineHandler {
         // bucket'lı kurallar (Madde 5a) burada sayılır; yalnız kova taşınca olay olur, normal trafik Manager'a gitmez
         for (Detection d : bucketStage.apply(ruleService.rules(), parsed, found, observedAt)) {
             ColorLogger.warn("TESPİT", d.rule() + " '" + ColorLogger.cut(d.matched(), 40) + "' | "
-                    + ColorLogger.cut(line, 100));
+                    + ColorLogger.cut(com.ahmtcnmn.agent.Libs.UserMasking.maskRawLine(line), 100));
             heartbeatTask.sendDetectedEvent(parsed, d, observedAt);
         }
     }

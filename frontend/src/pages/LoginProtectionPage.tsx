@@ -82,8 +82,9 @@ export function LoginProtectionPage() {
           Password-protect login and admin paths with nginx Basic Auth. Fixed IPs pass without a password; wrong passwords
           count towards a ban; a successful login trusts the IP for a while (only scan/brute-force rules ignore it).
         </p>
-        <p className="font-body-sm text-body-sm text-warning mt-1">
-          Settings are stored now; the Agent applies them to nginx in a later step (18d).
+        <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
+          The Agent applies changes at its next heartbeat (nginx -t, then reload; on error the old files are restored). Each
+          site's nginx server block needs a one-time include line, shown below when missing.
         </p>
       </div>
 
@@ -289,6 +290,7 @@ function SiteCard({ site, run }: { site: LoginSite; run: Run }) {
             {site.enabled ? 'ENABLED' : 'DISABLED'}
           </span>
           <span className="text-on-surface-variant font-body-sm text-body-sm">remember {site.rememberDays}d</span>
+          <ApplyBadge site={site} />
         </div>
         <div className="flex gap-2">
           <button
@@ -306,6 +308,11 @@ function SiteCard({ site, run }: { site: LoginSite; run: Run }) {
       </div>
 
       {localError && <p className="font-body-sm text-body-sm text-error">{localError}</p>}
+      {site.applyMessage && site.applyState !== 'APPLIED' && (
+        <p className={`font-body-sm text-body-sm ${site.applyState === 'ERROR' || site.applyState === 'NO_INCLUDE' ? 'text-error' : 'text-on-surface-variant'}`}>
+          {site.applyMessage}
+        </p>
+      )}
 
       <div className="flex flex-col gap-1">
         <span className="font-label-caps text-label-caps text-on-surface-variant">Protected paths</span>
@@ -401,5 +408,22 @@ function SiteCard({ site, run }: { site: LoginSite; run: Run }) {
         </div>
       </div>
     </div>
+  );
+}
+
+const applyStyles: Record<LoginSite['applyState'], { label: string; cls: string; title: string }> = {
+  UNKNOWN: { label: 'AGENT ?', cls: 'bg-surface-variant text-on-surface-variant border-border', title: 'Agent has not reported yet' },
+  PENDING: { label: 'PENDING', cls: 'bg-warning/15 text-warning border-warning/30', title: 'Agent applies it at the next heartbeat' },
+  APPLIED: { label: 'APPLIED', cls: 'bg-primary/15 text-primary border-primary/30', title: 'nginx has these settings' },
+  NO_INCLUDE: { label: 'NO INCLUDE', cls: 'bg-error/15 text-error border-error/30', title: 'include line missing in the nginx server block' },
+  ERROR: { label: 'ERROR', cls: 'bg-error/15 text-error border-error/30', title: 'Agent could not apply the settings' },
+};
+
+function ApplyBadge({ site }: { site: LoginSite }) {
+  const st = applyStyles[site.applyState] ?? applyStyles.UNKNOWN;
+  return (
+    <span title={site.applyMessage ?? st.title} className={`px-1.5 py-0.5 rounded-sm border font-label-caps text-[10px] ${st.cls}`}>
+      {st.label}
+    </span>
   );
 }

@@ -1,6 +1,11 @@
 package com.ahmtcnmn.manager.service.LoginProtection;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -19,6 +24,9 @@ import com.ahmtcnmn.manager.common.exceptionController.AgentNotFoundException;
 import com.ahmtcnmn.manager.common.exceptionController.DuplicateResourceException;
 import com.ahmtcnmn.manager.common.exceptionController.ResourceNotFoundException;
 import com.ahmtcnmn.manager.common.exceptionController.ValidationException;
+import com.ahmtcnmn.manager.dto.LoginProtection.DtoAgentLoginConfig;
+import com.ahmtcnmn.manager.dto.LoginProtection.DtoAgentLoginStatus;
+import com.ahmtcnmn.manager.dto.LoginProtection.DtoAgentLoginSuccess;
 import com.ahmtcnmn.manager.dto.LoginProtection.DtoLoginFixedIpRequest;
 import com.ahmtcnmn.manager.dto.LoginProtection.DtoLoginSiteRequest;
 import com.ahmtcnmn.manager.dto.LoginProtection.DtoLoginSiteResponse;
@@ -31,6 +39,8 @@ import com.ahmtcnmn.manager.repository.AgentRepository;
 import com.ahmtcnmn.manager.repository.LoginFixedIpRepository;
 import com.ahmtcnmn.manager.repository.LoginSiteRepository;
 import com.ahmtcnmn.manager.repository.LoginUserRepository;
+import com.ahmtcnmn.manager.model.TrustedIp;
+import com.ahmtcnmn.manager.service.TrustedIpService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -60,6 +70,8 @@ public class LoginProtectionService {
     private final LoginUserRepository userRepository;
     private final LoginFixedIpRepository fixedIpRepository;
     private final AgentRepository agentRepository;
+    private final LoginProtectionStatusStore statusStore;
+    private final TrustedIpService trustedIpService;
 
     // ---------------------------------------------------------------- site
 
@@ -225,6 +237,79 @@ public class LoginProtectionService {
         return toResponse(s);
     }
 
+    // ---------------------------------------------------------------- Agent (Madde 18d)
+
+    /** Bu Agent'ın siteleri, Agent'ın uygulayacağı biçimde; sürüm içerikten hesaplanır (aynı içerik → aynı sürüm). */
+    @Transactional(readOnly = true)
+    public DtoAgentLoginConfig agentConfig(Long agentId) {
+        List<DtoAgentLoginConfig.Site> sites = siteRepository.findByAgentId(agentId).stream()
+                .sorted(java.util.Comparator.comparing(LoginSite::getServerName))
+                .map(s -> new DtoAgentLoginConfig.Site(s.getServerName(), s.isEnabled(), protectedPaths(s),
+                        userRepository.findBySiteIdOrderByUsernameAsc(s.getId()).stream()
+                                .map(u -> new DtoAgentLoginConfig.User(u.getUsername(), u.getPasswordHash())).toList(),
+                        fixedIpRepository.findBySiteIdOrderByValueAsc(s.getId()).stream().map(LoginFixedIp::getValue).toList(),
+                        s.getRememberDays()))
+                .toList();
+        return new DtoAgentLoginConfig(version(sites), sites);
+    }
+
+    public void recordStatus(Agent agent, DtoAgentLoginStatus status) {
+        LoginProtectionStatusStore.Status previous = statusStore.get(agent.getId());
+        statusStore.put(agent.getId(), status);
+        boolean changed = previous == null || !java.util.Objects.equals(previous.error(), status.error())
+                || !java.util.Objects.equals(previous.appliedVersion(), status.appliedVersion());
+        if (changed) {
+            if (status.error() != null) {
+                ColorLogger.warn("Giriş koruması " + agent.getHostname() + " Agent'ında uygulanamadı: " + status.error());
+            } else {
+                ColorLogger.info("Giriş koruması " + agent.getHostname() + " Agent'ında uygulandı (sürüm "
+                        + cut(status.appliedVersion()) + ")");
+            }
+        }
+    }
+
+    /**
+     * Agent korunan yolda doğru giriş gördü: IP kısmi güvenilir olur (siteye ayarlı süre). Site bu Agent'ın ve açık
+     * olmalı; Agent başkasının sitesi için güven üretemez.
+     */
+    @Transactional
+    public boolean loginSucceeded(Agent agent, DtoAgentLoginSuccess r) {
+        String serverName;
+        String ip;
+        try {
+            serverName = validateServerName(r.serverName());
+            ip = TrustedIpService.validateSingleIp(r.ip());
+        } catch (ValidationException e) {
+            return false;
+        }
+        LoginSite site = siteRepository.findByAgentId(agent.getId()).stream()
+                .filter(s -> s.getServerName().equals(serverName) && s.isEnabled()).findFirst().orElse(null);
+        if (site == null) {
+            return false;
+        }
+        trustedIpService.trust(ip, Duration.ofDays(site.getRememberDays()), TrustedIp.Source.LOGIN,
+                "Doğru giriş: " + serverName, "agent:" + agent.getHostname());
+        return true;
+    }
+
+    static String version(List<DtoAgentLoginConfig.Site> sites) {
+        StringBuilder sb = new StringBuilder("v1");
+        for (DtoAgentLoginConfig.Site s : sites) {
+            sb.append('\n').append(s.serverName()).append('|').append(s.enabled()).append('|').append(s.rememberDays())
+                    .append('|').append(String.join(",", s.paths())).append('|').append(String.join(",", s.fixedIps()));
+            for (DtoAgentLoginConfig.User u : s.users()) sb.append('|').append(u.username()).append(':').append(u.passwordHash());
+        }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(sb.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String cut(String v) {
+        return v == null ? "yok" : v.substring(0, Math.min(8, v.length()));
+    }
+
     // ---------------------------------------------------------------- doğrulama (testte doğrudan çağrılır)
 
     static String validateServerName(String value) {
@@ -308,8 +393,22 @@ public class LoginProtectionService {
                         .map(f -> new DtoLoginSiteResponse.FixedIp(f.getId(), f.getValue(), f.getReason(), f.getCreatedAt()))
                         .toList();
         List<String> extra = s.getExtraPaths() == null ? List.of() : new ArrayList<>(List.of(s.getExtraPaths().split("\n")));
+        String[] state = applyState(s);
         return new DtoLoginSiteResponse(s.getId(), s.getAgent().getId(), s.getAgent().getHostname(), s.getServerName(),
                 s.isEnabled(), s.isWordpressTemplate(), extra, protectedPaths(s), s.getRememberDays(), users, ips,
-                s.getCreatedAt(), s.getUpdatedAt());
+                s.getCreatedAt(), s.getUpdatedAt(), state[0], state[1]);
+    }
+
+    private String[] applyState(LoginSite s) {
+        if (s.getId() == null) return new String[]{"UNKNOWN", null};
+        LoginProtectionStatusStore.Status st = statusStore.get(s.getAgent().getId());
+        if (st == null) return new String[]{"UNKNOWN", "Agent henüz durum bildirmedi"};
+        String current = agentConfig(s.getAgent().getId()).version();
+        if (current.equals(st.attemptedVersion()) && st.error() != null) return new String[]{"ERROR", st.error()};
+        if (!current.equals(st.appliedVersion())) return new String[]{"PENDING", "Agent sıradaki heartbeat'te uygulayacak"};
+        if (st.missingInclude().contains(s.getServerName())) {
+            return new String[]{"NO_INCLUDE", "nginx vhost'unda include satırı yok: koruma devrede değil"};
+        }
+        return new String[]{"APPLIED", null};
     }
 }

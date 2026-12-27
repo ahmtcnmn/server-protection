@@ -41,6 +41,7 @@ public class HeartbeatTask {
     private final RuleSync ruleSync;
     private final InventoryService inventoryService;
     private final SensitiveDataMasker masker;
+    private final com.ahmtcnmn.agent.loginprotection.LoginProtectionService loginProtection;
 
     @Value("${manager.api-key}")
     private String apiKey;
@@ -69,6 +70,9 @@ public class HeartbeatTask {
                 ruleSync.sync(response.rulesVersion());
             }
             inventoryService.sendIfNeeded(response != null && response.inventoryRequested());
+            if (response != null) {
+                loginProtection.sync(response.loginProtectionVersion());
+            }
         } catch (Exception e) {
             // Manager erişilemez — logla, çökme (Faz 9'da offline kuyruk)
             if (managerConnection.isDown()) {
@@ -83,7 +87,7 @@ public class HeartbeatTask {
         DtoEventRequest event = DtoEventRequest.builder()
             .eventType(detection.eventType())
             .severity(detection.severity())
-            .rawData(masker.mask(line.raw()))
+            .rawData(com.ahmtcnmn.agent.Libs.UserMasking.maskRawLine(masker.mask(line.raw())))
             .sourceIp(sourceIp)
             .rule(detection.rule())
             .matchField(detection.field())
@@ -110,7 +114,10 @@ public class HeartbeatTask {
     private static Map<String, String> eventFields(ParsedLine line, SensitiveDataMasker masker) {
         Map<String, String> fields = new LinkedHashMap<>();
         line.fields().forEach((k, v) -> {
-            if (!v.equals(line.raw())) fields.put(k, cut(masker.mask(v), MAX_FIELD));
+            if (v.equals(line.raw())) return;
+            // Basic Auth kullanıcı adı maskelenir (Madde 18d): denenen ad bazen yanlışlıkla parola
+            String value = k.equals("user") ? com.ahmtcnmn.agent.Libs.UserMasking.maskUser(v) : masker.mask(v);
+            fields.put(k, cut(value, MAX_FIELD));
         });
         return fields;
     }

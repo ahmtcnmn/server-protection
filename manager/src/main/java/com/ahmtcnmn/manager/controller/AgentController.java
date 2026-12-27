@@ -49,6 +49,7 @@ public class AgentController extends RestBaseController implements IAgentControl
     private final AgentService agentService;
     private final AgentRepository agentModelRepository;
     private final RuleService ruleService;
+    private final com.ahmtcnmn.manager.service.LoginProtection.LoginProtectionService loginProtectionService;
 
 
     @GetMapping("/{id}")
@@ -79,7 +80,8 @@ public class AgentController extends RestBaseController implements IAgentControl
         agentModelRepository.save(agent);
         ColorLogger.info("Received heartbeat from agent: " + agent.getHostname() + " at isOnline : " + agent.isOnline());
         // Agent kendi sürümüyle karşılaştırır; farklıysa GET /api/agent/rules ile yeni seti çeker
-        return ok(new DtoHeartbeatResponse(ruleService.currentVersion(), inventoryRequested));
+        return ok(new DtoHeartbeatResponse(ruleService.currentVersion(), inventoryRequested,
+                loginProtectionService.agentConfig(agent.getId()).version()));
     }
 
 

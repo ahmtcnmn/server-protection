@@ -8,7 +8,8 @@
 # Statik dosyalar (/_next/, css, js, resim, font) sayılmaz: site yeniden yayınlanınca sayfası açık kalan gerçek
 # ziyaretçi eski sürümün dosyalarını isteyip art arda farklı 404 alabilir (VDS Replay'inde /_next/static/chunks 404'leri
 # görüldü, 2026-12-25). Tarayıcılar asıl olarak .php, .env, readme.txt, wlwmanifest.xml gibi yolları dener.
-# Önce simulate (Madde 8): değerler 4 aylık VDS logu Replay'den geçirilerek ayarlanır, sonra block.
+# 2026-12-27 block'a alındı: 4 aylık VDS Replay'inde 88 simüle banın hepsi tarayıcıydı (gerçek Googlebot/Bingbot hiç
+# banlanmadı); canlıda 25–27 Ara simulate süresince yanlış alarm görülmedi. Oturum açmış sahip skipTrusted ile muaf (18b).
 # User-Agent'a göre bot muafiyeti yok (taklit edilir).
 name: http-404-scan
 description: Kısa sürede çok sayıda farklı var olmayan yol (404) deneyen IP
@@ -29,4 +30,4 @@ conditions:
     patterns: ['^404$']
 bucket: { capacity: 15, leakspeed: 10s, distinct: url, blackhole: 5m }
 # skipTrusted: doğru giriş yapmış ya da panelden süreli güvenilen (kısmi güvenilir) IP'yi bu kural banlamaz (Madde 18b).
-action: { mode: simulate, threshold: 1, window: 60s, skipTrusted: true }
+action: { mode: block, threshold: 1, window: 60s, skipTrusted: true }

@@ -86,19 +86,20 @@ class ReplayCommandTest {
 
     @Test
     void bucketRuleOverflowsOncePerBurst() throws Exception {
-        // http-404-scan (repoda simulate, capacity 15, distinct url): 16 farklı 404 → tek olay, simüle ban
+        // http-404-scan (repoda block 2026-12-27'den beri, capacity 15, distinct url): 16 farklı 404 → tek olay, tek ban
         java.util.List<String> lines = new java.util.ArrayList<>();
         for (int i = 0; i < 16; i++) {
             String l = line("3.3.3.3", "12:00:0" + (i / 4), "/probe-" + i).replace("\" 200 ", "\" 404 ");
             lines.add(l);
         }
         lines.add(line("4.4.4.4", "12:00:05", "/missing").replace("\" 200 ", "\" 404 ")); // tek 404: taşmaz
+        lines.add(line("3.3.3.3", "12:00:06", "/probe-99").replace("\" 200 ", "\" 404 ")); // banlı IP: engellenir, kovaya girmez
         Result r = replay(lines);
         assertEquals(0, r.code(), r.out());
         String j = r.json();
-        assertTrue(j.contains("\"http-404-scan\": {\"events\": 1, \"thresholdHits\": 1, \"bans\": 0, \"simulatedBans\": 1"), j);
+        assertTrue(j.contains("\"http-404-scan\": {\"events\": 1, \"thresholdHits\": 1, \"bans\": 1, \"simulatedBans\": 0"), j);
         assertTrue(j.contains("\"samples\": [\"16: 16 farklı url / 3 sn\"]"), j);
-        assertTrue(j.contains("\"blockedRequests\": 0"), "simüle ban isteği engellemez: " + j);
+        assertTrue(j.contains("\"blockedRequests\": 1"), "gerçek ban sonraki isteği engeller: " + j);
     }
 
     @Test

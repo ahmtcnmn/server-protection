@@ -55,6 +55,8 @@ Saldırgan ──► nginx ──► access.log ──► AGENT ── olay ─�
 
 Ölçüm araçları `eval/` (SQLi seti) ve `ml/` (model eğitimi, CSIC ölçümü) altında; ham veriler repoya girmez.
 
+Ayrıntılı raporlar: [Lab ve ölçüm raporu](docs/lab-ve-olcum-raporu.md) (envanter, sanal yama, SQLi seti, long-polling, bellek, tarama, ML ve giriş koruması testleri) ve [ML anomali raporu](docs/ml-anomali-raporu.md) (v1 → v2, kararlar, hatalar, sınırlar).
+
 ## Teknolojiler
 
 | Bileşen | Teknolojiler |
@@ -196,6 +198,7 @@ agent/      Agent (Spring Boot)    watcher/, client/, service/IpService/, invent
 manager/    Manager (Spring Boot)  controller/, service/, security/, model/
 frontend/   Panel (React + TS)     pages/, api/, components/, hooks/
 ml/         Model eğitimi ve ölçümü (Python)
+docs/       Lab ve ML raporları
 eval/       SQLi değerlendirme seti ve aracı
 ```
 

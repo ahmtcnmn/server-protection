@@ -2,6 +2,8 @@
 claude/
 *.md
 !README.md
+# Teslim raporları (IP/site verisi temizlenmiş kopyalar; asılları RoadMap ve Claude Docs'ta)
+!docs/*.md
 
 # macOS / editör
 .DS_Store
